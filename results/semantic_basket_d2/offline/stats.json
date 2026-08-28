@@ -1,0 +1,275 @@
+{
+  "sid_depth": 2,
+  "codebook_size": 256,
+  "number_of_items": 12101,
+  "number_of_active_baskets": 6149,
+  "theoretical_path_utilization": 0.0938262939453125,
+  "effective_basket_count": 4388.625113841994,
+  "basket_size_gini": 0.381955533392182,
+  "mean_basket_size": 1.9679622702878516,
+  "median_basket_size": 1.0,
+  "p95_basket_size": 5.0,
+  "max_basket_size": 60,
+  "active_basket_singleton_rate": 0.5996096926329485,
+  "item_level_singleton_rate": 0.30468556317659695,
+  "giant_basket_threshold": 128,
+  "giant_basket_item_ratio": 0.0,
+  "layer_statistics": [
+    {
+      "layer": 0,
+      "active_tokens": 78,
+      "token_utilization": 0.3046875,
+      "normalized_frequency_entropy": 0.745738701845631
+    },
+    {
+      "layer": 1,
+      "active_tokens": 256,
+      "token_utilization": 1.0,
+      "normalized_frequency_entropy": 0.9898365348690326
+    }
+  ],
+  "semantic_quality": {
+    "pair_weighted_cosine": 0.9518650732315491,
+    "item_weighted_cosine": 0.9437860363604254,
+    "macro_basket_cosine": 0.9402018592429644,
+    "similarity_item_coverage": 0.695314436823403,
+    "macro_category_purity": 0.8910120472357026,
+    "item_weighted_category_purity": 0.8229071977522519,
+    "macro_category_entropy": 0.18233142146141232,
+    "category_item_coverage": 1.0,
+    "topk_neighbor_retention": 0.16941575076439963
+  },
+  "random_baselines": [
+    {
+      "seed": 0,
+      "pair_weighted_cosine": 0.8563420111828044,
+      "item_weighted_cosine": 0.8565461238957313,
+      "macro_basket_cosine": 0.8567619720391491,
+      "similarity_item_coverage": 0.695314436823403,
+      "macro_category_purity": 0.7604386204359045,
+      "item_weighted_category_purity": 0.5297909263697215,
+      "macro_category_entropy": 0.41144116510799467,
+      "category_item_coverage": 1.0,
+      "topk_neighbor_retention": 0.0003553425336749029
+    },
+    {
+      "seed": 1,
+      "pair_weighted_cosine": 0.856722606169147,
+      "item_weighted_cosine": 0.8563209491867563,
+      "macro_basket_cosine": 0.855945901912435,
+      "similarity_item_coverage": 0.695314436823403,
+      "macro_category_purity": 0.7594661442234708,
+      "item_weighted_category_purity": 0.5287166349888439,
+      "macro_category_entropy": 0.4125988519389481,
+      "category_item_coverage": 1.0,
+      "topk_neighbor_retention": 0.00042971655235104534
+    },
+    {
+      "seed": 2,
+      "pair_weighted_cosine": 0.856292755065344,
+      "item_weighted_cosine": 0.8564599371449466,
+      "macro_basket_cosine": 0.8563513301521597,
+      "similarity_item_coverage": 0.695314436823403,
+      "macro_category_purity": 0.7600702582054963,
+      "item_weighted_category_purity": 0.5286339971903149,
+      "macro_category_entropy": 0.4119066874277667,
+      "category_item_coverage": 1.0,
+      "topk_neighbor_retention": 0.00024791339558714154
+    },
+    {
+      "seed": 3,
+      "pair_weighted_cosine": 0.8560408126627043,
+      "item_weighted_cosine": 0.8562992529756303,
+      "macro_basket_cosine": 0.8563019187295718,
+      "similarity_item_coverage": 0.695314436823403,
+      "macro_category_purity": 0.7599240292911,
+      "item_weighted_category_purity": 0.5290471861829601,
+      "macro_category_entropy": 0.41231829116197394,
+      "category_item_coverage": 1.0,
+      "topk_neighbor_retention": 0.0002727047351458557
+    },
+    {
+      "seed": 4,
+      "pair_weighted_cosine": 0.8568847210418138,
+      "item_weighted_cosine": 0.8566194972347018,
+      "macro_basket_cosine": 0.8564074080475289,
+      "similarity_item_coverage": 0.695314436823403,
+      "macro_category_purity": 0.7608493164806563,
+      "item_weighted_category_purity": 0.5308652177505991,
+      "macro_category_entropy": 0.41050973563410936,
+      "category_item_coverage": 1.0,
+      "topk_neighbor_retention": 0.00020659449632261795
+    },
+    {
+      "seed": 5,
+      "pair_weighted_cosine": 0.8562858235065386,
+      "item_weighted_cosine": 0.8564262295353008,
+      "macro_basket_cosine": 0.8563041693769137,
+      "similarity_item_coverage": 0.695314436823403,
+      "macro_category_purity": 0.7604920366586959,
+      "item_weighted_category_purity": 0.5295430129741344,
+      "macro_category_entropy": 0.4114487353705842,
+      "category_item_coverage": 1.0,
+      "topk_neighbor_retention": 0.00042145277249814065
+    },
+    {
+      "seed": 6,
+      "pair_weighted_cosine": 0.8558091635169292,
+      "item_weighted_cosine": 0.8564890724322789,
+      "macro_basket_cosine": 0.8567263217232267,
+      "similarity_item_coverage": 0.695314436823403,
+      "macro_category_purity": 0.7603251792660349,
+      "item_weighted_category_purity": 0.5286339971903149,
+      "macro_category_entropy": 0.4118823648641327,
+      "category_item_coverage": 1.0,
+      "topk_neighbor_retention": 0.00033881497396909347
+    },
+    {
+      "seed": 7,
+      "pair_weighted_cosine": 0.8564732488000645,
+      "item_weighted_cosine": 0.8568614619997241,
+      "macro_basket_cosine": 0.8570387934615736,
+      "similarity_item_coverage": 0.695314436823403,
+      "macro_category_purity": 0.7606284701422453,
+      "item_weighted_category_purity": 0.5303693909594248,
+      "macro_category_entropy": 0.411101565320174,
+      "category_item_coverage": 1.0,
+      "topk_neighbor_retention": 0.00032228741426328404
+    },
+    {
+      "seed": 8,
+      "pair_weighted_cosine": 0.8566977976801927,
+      "item_weighted_cosine": 0.8562421737712949,
+      "macro_basket_cosine": 0.8561692956330862,
+      "similarity_item_coverage": 0.695314436823403,
+      "macro_category_purity": 0.7603303969360226,
+      "item_weighted_category_purity": 0.5294603751756053,
+      "macro_category_entropy": 0.41181160753809326,
+      "category_item_coverage": 1.0,
+      "topk_neighbor_retention": 0.0003057598545574746
+    },
+    {
+      "seed": 9,
+      "pair_weighted_cosine": 0.8557266944258345,
+      "item_weighted_cosine": 0.8564421346812683,
+      "macro_basket_cosine": 0.8567078701455988,
+      "similarity_item_coverage": 0.695314436823403,
+      "macro_category_purity": 0.7610111995410963,
+      "item_weighted_category_purity": 0.5289645483844311,
+      "macro_category_entropy": 0.4108496137957155,
+      "category_item_coverage": 1.0,
+      "topk_neighbor_retention": 0.00038013387323361704
+    }
+  ],
+  "semantic_vs_random": {
+    "pair_weighted_cosine": {
+      "actual": 0.9518650732315491,
+      "random_mean": 0.8563275634051373,
+      "random_std": 0.00038585426305025105,
+      "margin": 0.09553750982641183,
+      "margin_bootstrap_95ci": [
+        0.09530167634705083,
+        0.09577333124027575
+      ]
+    },
+    "item_weighted_cosine": {
+      "actual": 0.9437860363604254,
+      "random_mean": 0.8564706832857633,
+      "random_std": 0.00017882795243754954,
+      "margin": 0.08731535307466204,
+      "margin_bootstrap_95ci": [
+        0.08720450927743598,
+        0.08741051456079661
+      ]
+    },
+    "macro_basket_cosine": {
+      "actual": 0.9402018592429644,
+      "random_mean": 0.8564714981221243,
+      "random_std": 0.00032827623493919956,
+      "margin": 0.08373036112084005,
+      "margin_bootstrap_95ci": [
+        0.08354272416001561,
+        0.08391734945197915
+      ]
+    },
+    "macro_category_purity": {
+      "actual": 0.8910120472357026,
+      "random_mean": 0.7603535651180724,
+      "random_std": 0.00045139982198792847,
+      "margin": 0.1306584821176303,
+      "margin_bootstrap_95ci": [
+        0.13040703639462423,
+        0.13092491137909107
+      ]
+    },
+    "item_weighted_category_purity": {
+      "actual": 0.8229071977522519,
+      "random_mean": 0.529402528716635,
+      "random_std": 0.0007614345591134076,
+      "margin": 0.29350466903561684,
+      "margin_bootstrap_95ci": [
+        0.2930253698041484,
+        0.2939095942484091
+      ]
+    },
+    "topk_neighbor_retention": {
+      "actual": 0.16941575076439963,
+      "random_mean": 0.0003280720601603173,
+      "random_std": 7.257190218526866e-05,
+      "margin": 0.1690876787042393,
+      "margin_bootstrap_95ci": [
+        0.16904718618296008,
+        0.1691314767374597
+      ]
+    }
+  },
+  "gate_results": {
+    "mean_basket_size_in_target_range": {
+      "value": 1.9679622702878516,
+      "target": [
+        1.5,
+        50.0
+      ],
+      "passed": true
+    },
+    "preferred_mean_basket_size_range": {
+      "value": 1.9679622702878516,
+      "target": [
+        5.0,
+        50.0
+      ],
+      "passed": false,
+      "blocking": false
+    },
+    "median_basket_size_above_one": {
+      "value": 1.0,
+      "target": "> 1",
+      "passed": false
+    },
+    "item_level_singleton_rate": {
+      "value": 0.30468556317659695,
+      "target": "< 0.5",
+      "passed": true
+    },
+    "giant_basket_item_ratio": {
+      "value": 0.0,
+      "target": "< 0.05",
+      "passed": true
+    },
+    "semantic_quality_above_random": {
+      "macro_basket_cosine": {
+        "margin_bootstrap_95ci_lower": 0.08354272416001561,
+        "passed": true
+      },
+      "macro_category_purity": {
+        "margin_bootstrap_95ci_lower": 0.13040703639462423,
+        "passed": true
+      },
+      "topk_neighbor_retention": {
+        "margin_bootstrap_95ci_lower": 0.16904718618296008,
+        "passed": true
+      }
+    }
+  },
+  "eligible_for_generator_experiments": false
+}

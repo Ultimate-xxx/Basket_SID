@@ -73,7 +73,16 @@ class TIGER(nn.Module):
       )
       return outputs.loss, outputs.logits
     
-    def generate(self, input_ids: torch.Tensor, attention_mask: Optional[torch.Tensor] = None,  num_beams: int = 20, **kwargs):
+    def generate(
+        self,
+        input_ids: torch.Tensor,
+        attention_mask: Optional[torch.Tensor] = None,
+        num_beams: int = 20,
+        num_return_sequences: Optional[int] = None,
+        sid_depth: int = 4,
+        prefix_allowed_tokens_fn=None,
+        **kwargs,
+    ):
         """Generate recommendations using the model.
 
         Args:
@@ -85,12 +94,19 @@ class TIGER(nn.Module):
         Returns:
             torch.Tensor: Generated output tensor.
         """
+        if sid_depth <= 0:
+            raise ValueError(f"sid_depth must be positive, got {sid_depth}.")
+        if num_return_sequences is None:
+            num_return_sequences = num_beams
         return self.model.generate(
             input_ids=input_ids,
             attention_mask=attention_mask,
-            max_length=5,
+            min_new_tokens=sid_depth,
+            max_new_tokens=sid_depth,
             num_beams=num_beams,
-            num_return_sequences=num_beams,
+            num_return_sequences=num_return_sequences,
+            prefix_allowed_tokens_fn=prefix_allowed_tokens_fn,
+            early_stopping=True,
             **kwargs
         )
 

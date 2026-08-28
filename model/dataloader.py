@@ -32,6 +32,7 @@ class GenRecDataLoader(DataLoader):
         # Assuming each item in batch is a dictionary with 'history' and 'target'
         histories = [item['history'] for item in batch]
         targets = [item['target'] for item in batch]
+        target_item_ids = [item['target_item_id'] for item in batch]
 
         # Flatten histories and targets
         flattened_histories = torch.stack(
@@ -40,10 +41,16 @@ class GenRecDataLoader(DataLoader):
         flattened_targets = torch.stack(
             [torch.tensor(target, dtype=torch.int64) for target in targets]
         )
+        target_item_ids = torch.tensor(target_item_ids, dtype=torch.int64)
 
         # Create attention masks for flattened histories
         attention_masks = torch.stack(
             [torch.tensor([1 if elem != pad_token else 0 for elem in h], dtype=torch.int64) for h in flattened_histories]
         )
 
-        return {'history': flattened_histories, 'target': flattened_targets, 'attention_mask': attention_masks}
+        return {
+            'history': flattened_histories,
+            'target': flattened_targets,
+            'target_item_id': target_item_ids,
+            'attention_mask': attention_masks,
+        }

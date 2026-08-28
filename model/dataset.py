@@ -68,28 +68,67 @@ def pad_or_truncate(sequence, max_len, PAD_TOKEN=0):
         # Left pad sequence with PAD_TOKEN
         return [PAD_TOKEN] * (max_len - len(sequence)) + sequence
     
-def item2code(code_path, codebook_size=256):
+def _validate_sid_depth(data, sid_depth):
+    if data.ndim != 2:
+        raise ValueError(
+            f"Expected a 2-D SID array, but got shape {data.shape}."
+        )
+    full_depth = data.shape[1]
+    if sid_depth is None:
+        return full_depth
+    if sid_depth <= 0 or sid_depth > full_depth:
+        raise ValueError(
+            f"sid_depth must be in [1, {full_depth}], got {sid_depth}."
+        )
+    return sid_depth
+
+
+def item2code(code_path, codebook_size=256, sid_depth=None):
     """
     Convert itemID to code
     :param code_path: npy file path to store rqvae codes
     :return: dict item_to_code, code_to_item
     """
     data = np.load(code_path, allow_pickle=True)
+    sid_depth = _validate_sid_depth(data, sid_depth)
+    data = data[:, :sid_depth]
+
+    if not np.issubdtype(data.dtype, np.integer):
+        if not np.all(np.equal(data, np.floor(data))):
+            raise ValueError("SID values must be integers.")
+        data = data.astype(np.int64)
+    if np.any(data < 0) or np.any(data >= codebook_size):
+        raise ValueError(
+            "Every SID value must be in [0, codebook_size). "
+            f"Observed min={data.min()}, max={data.max()}, "
+            f"codebook_size={codebook_size}."
+        )
+
     item_to_code = {}
-    code_to_item = {}
+    code_to_items = {}
     
     # for index, code in enumerate(data):
     #     item_to_code[index + 1] = code
     #     code_to_item[tuple(code)] = index + 1
     for index, code in enumerate(data):
-        offsets = [c + i * codebook_size + 1 for i,c in enumerate(code)]
+        offsets = [int(c) + i * codebook_size + 1 for i, c in enumerate(code)]
         item_to_code[index + 1] = offsets
-        code_to_item[tuple(offsets)] = index + 1
+        code_to_items.setdefault(tuple(offsets), []).append(index + 1)
 
-    return item_to_code, code_to_item
+    return item_to_code, code_to_items
 
 class GenRecDataset(Dataset):
-    def __init__(self, dataset_path, code_path, mode, max_len, PAD_TOKEN=0):
+    def __init__(
+        self,
+        dataset_path,
+        code_path,
+        mode,
+        max_len,
+        PAD_TOKEN=0,
+        codebook_size=256,
+        history_sid_depth=None,
+        target_sid_depth=None,
+    ):
         """
         Initialize the GenRecDataset.
         Args:
@@ -104,10 +143,45 @@ class GenRecDataset(Dataset):
         self.mode = mode
         self.max_len = max_len
         self.PAD_TOKEN = PAD_TOKEN
-        # Load item-to-code mapping
-        self.item_to_code, self.code_to_item = item2code(code_path)
+        self.codebook_size = codebook_size
+
+        raw_codes = np.load(code_path, allow_pickle=True)
+        full_depth = _validate_sid_depth(raw_codes, None)
+        self.history_sid_depth = (
+            full_depth if history_sid_depth is None else history_sid_depth
+        )
+        self.target_sid_depth = (
+            full_depth if target_sid_depth is None else target_sid_depth
+        )
+
+        # Keep history and target depths independent. This supports the
+        # privileged-history zero-shot diagnostic (full history -> SID prefix).
+        self.history_item_to_code, _ = item2code(
+            code_path,
+            codebook_size=codebook_size,
+            sid_depth=self.history_sid_depth,
+        )
+        self.item_to_code, self.code_to_items = item2code(
+            code_path,
+            codebook_size=codebook_size,
+            sid_depth=self.target_sid_depth,
+        )
+        # Backward-compatible name. Basket SIDs are one-to-many, so values are
+        # lists rather than individual item IDs.
+        self.code_to_item = self.code_to_items
         # Process the dataset
         self.data = self._prepare_data()
+
+    def _encode_item(self, item_id, mapping, sid_depth):
+        item_id = int(item_id)
+        if item_id == self.PAD_TOKEN:
+            return [self.PAD_TOKEN] * sid_depth
+        if item_id not in mapping:
+            raise KeyError(
+                f"Item ID {item_id} has no SID in {self.code_path}. "
+                "Check ItemID ordering and code-file alignment."
+            )
+        return mapping[item_id]
         
     def _prepare_data(self):
         """
@@ -121,8 +195,21 @@ class GenRecDataset(Dataset):
         )
         # Convert items to codes
         for item in processed_data:
-            item['history'] = [self.item_to_code.get(x, np.array([self.PAD_TOKEN]*4)) for x in item['history']]
-            item['target'] = self.item_to_code.get(item['target'], np.array([self.PAD_TOKEN]*4))
+            target_item_id = int(item['target'])
+            item['history'] = [
+                self._encode_item(
+                    x,
+                    self.history_item_to_code,
+                    self.history_sid_depth,
+                )
+                for x in item['history']
+            ]
+            item['target'] = self._encode_item(
+                target_item_id,
+                self.item_to_code,
+                self.target_sid_depth,
+            )
+            item['target_item_id'] = target_item_id
         return processed_data
     
     def __getitem__(self, index):
