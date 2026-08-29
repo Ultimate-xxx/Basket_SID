@@ -1,0 +1,51 @@
+{
+  "experiment": "adaptive_d2_d3_prefix_v1",
+  "status": "preregistered_before_execution",
+  "parent_experiments": [
+    "d2_cost_aware_v1.1",
+    "d2_frequency_aware_v1.2"
+  ],
+  "failed_ablation_archive": {
+    "path": "/data/xsh/tiger_runs/archives/d2_frequency_aware_v1.2_failed_ablation_20260829.tar.gz",
+    "sha256": "9cb7c6a8c3a5e1833e83ea715abfec84d4a6d899dff7ee7b969f33ed004c6b0f"
+  },
+  "score": "unmodified model log P(SID|H); no size or frequency calibration",
+  "adaptive_sid_rule": {
+    "d2_parent_size_at_most_16": ["RQ1", "RQ2"],
+    "d2_parent_size_above_16": ["RQ1", "RQ2", "RQ3"],
+    "threshold": 16,
+    "uses_existing_rq3": true,
+    "rqvae_retraining": false
+  },
+  "decode": {
+    "history_depth": 4,
+    "minimum_code_depth": 2,
+    "maximum_code_depth": 3,
+    "small_basket_termination": "stop and score the RQ1,RQ2 prefix without an EOS term",
+    "cross_depth_scoring": "exact cumulative unmodified token log-probability over the terminal SID tokens",
+    "path_enumeration": "all active d2 parents and all adaptive d3 children; no beam pruning before final ranking",
+    "topk_beam": 20,
+    "candidate_budget_beam": 200,
+    "matched_unique_beam": 260,
+    "candidate_budgets": [50, 100, 200],
+    "constrained": true,
+    "whole_baskets_only": true
+  },
+  "admission_gates": {
+    "dominance": "<=2",
+    "robustness_without_size_gt_16": ">=0.80",
+    "rho100": ">=0.70",
+    "at_least_two_rhos": ">=0.70",
+    "all_rhos": ">=0.60",
+    "all_other_d2_zero_shot_gates": "unchanged"
+  },
+  "forbidden": [
+    "lambda_s calibration",
+    "lambda_f calibration",
+    "ordinary d2 fine-tuning",
+    "tokenizer or RQ-VAE retraining",
+    "K=64 or K=32 tokenizer",
+    "reading or evaluating the test split"
+  ],
+  "run_root": "/data/xsh/tiger_runs/adaptive_d2_d3_prefix_v1"
+}

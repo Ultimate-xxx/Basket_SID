@@ -1,0 +1,69 @@
+{
+  "experiment": "d2_frequency_aware_v1.2",
+  "status": "preregistered_before_execution",
+  "parent_experiment": "d2_cost_aware_v1.1",
+  "score": "log P(b|H) - lambda_s*log(|B_b|) - lambda_f*log(1 + freq_b/|B_b|)",
+  "lambda_s_selection": {
+    "grid": [0.25, 0.5, 0.75, 1.0],
+    "eligibility": [
+      "rho100 >= 0.70",
+      "at least two rho_C >= 0.70",
+      "all rho_C >= 0.60",
+      "Top-10 candidate mean <= 200",
+      "Top-10 candidate P95 <= 500"
+    ],
+    "rule": "eligible lambda_s with minimum Dominance",
+    "selected_lambda_s": 1.0,
+    "reason": "lambda_s=1.0 has the lowest observed Dominance among eligible frozen size-cost runs",
+    "forbid_lambda_s_above_1": true,
+    "observed_validation_evidence": {
+      "0.25": {"eligible": true, "Dominance": 2.993970, "rho50": 0.714351, "rho100": 0.759527, "rho200": 0.818032, "top10_candidate_mean": 62.3332, "top10_candidate_p95": 147.0},
+      "0.50": {"eligible": true, "Dominance": 2.874350, "rho50": 0.763994, "rho100": 0.807404, "rho200": 0.861261, "top10_candidate_mean": 46.2691, "top10_candidate_p95": 117.0},
+      "0.75": {"eligible": true, "Dominance": 2.740275, "rho50": 0.805939, "rho100": 0.841378, "rho200": 0.892813, "top10_candidate_mean": 33.6562, "top10_candidate_p95": 86.0},
+      "1.00": {"eligible": true, "Dominance": 2.516940, "rho50": 0.826759, "rho100": 0.866070, "rho200": 0.906116, "top10_candidate_mean": 24.8799, "top10_candidate_p95": 59.0}
+    }
+  },
+  "lambda_f_grid": [0.1, 0.25, 0.5, 0.75],
+  "lambda_f_selection_rule": "smallest lambda_f passing every admission gate",
+  "frequency": {
+    "definition": "number of training target interactions assigned to basket b",
+    "normalization": "freq_b / |B_b|",
+    "allowed_source_split": "train",
+    "allowed_source_field": "target_item_id",
+    "validation_or_test_frequency_forbidden": true
+  },
+  "decode": {
+    "history_depth": 4,
+    "target_depth": 2,
+    "topk_beam": 20,
+    "candidate_budget_beam": 200,
+    "matched_unique_beam": 260,
+    "candidate_budgets": [50, 100, 200],
+    "constrained": true,
+    "whole_baskets_only": true
+  },
+  "admission_gates": {
+    "dominance": "<=2",
+    "robustness_without_size_gt_16": ">=0.80",
+    "rho100": ">=0.70",
+    "at_least_two_rhos": ">=0.70",
+    "all_rhos": ">=0.60",
+    "all_other_d2_cost_aware_v1.1_zero_shot_gates": "unchanged"
+  },
+  "forbidden": [
+    "lambda_s > 1.0",
+    "ordinary d2 fine-tuning",
+    "frequency-calibrated fine-tuning before this sweep passes",
+    "K=64 tokenizer",
+    "K=32 tokenizer",
+    "changing semantic_basket_v1 or d2_cost_aware_v1.1 thresholds",
+    "reading validation or test interactions to compute freq_b",
+    "reading or evaluating the test split"
+  ],
+  "failure_branch": {
+    "condition": "no lambda_f passes all unchanged admission gates",
+    "next_experiment": "adaptive_d2_d3_prefix_v1",
+    "rule": "retain d2 for size <=16; split size >16 with the existing RQ3 token"
+  },
+  "run_root": "/data/xsh/tiger_runs/d2_frequency_aware_v1.2"
+}

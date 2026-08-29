@@ -1,5 +1,5 @@
 import torch
-from transformers import T5ForConditionalGeneration, T5Config
+from transformers import T5ForConditionalGeneration, T5Config, LogitsProcessorList
 from typing import Optional, Dict, Any, List, Tuple
 import hashlib
 import numpy as np
@@ -16,6 +16,7 @@ from tqdm import tqdm
 import logging
 from dataset import GenRecDataset
 from dataloader import GenRecDataLoader
+from semantic_basket import SemanticIDLogitsProcessor, SemanticIDTrie
 
 class TIGER(nn.Module):
     def __init__(self, config: Dict[str, Any]):
@@ -165,8 +166,17 @@ def train(model, train_loader, optimizer, device):
         
     return total_loss / len(train_loader)
 
-def evaluate(model, eval_loader, topk_list, beam_size, device):
+def evaluate(model, eval_loader, topk_list, beam_size, device, constrained=True):
     model.eval()
+    logits_processor = None
+    if constrained:
+        trie = SemanticIDTrie(
+            eval_loader.dataset.code_to_items.keys(),
+            sid_depth=eval_loader.dataset.target_sid_depth,
+        )
+        logits_processor = LogitsProcessorList(
+            [SemanticIDLogitsProcessor(trie)]
+        )
     recalls = {'Recall@' + str(k): [] for k in topk_list}
     ndcgs = {'NDCG@' + str(k): [] for k in topk_list}
     
@@ -176,7 +186,13 @@ def evaluate(model, eval_loader, topk_list, beam_size, device):
             attention_mask = batch['attention_mask'].to(device)
             labels = batch['target'].to(device)
 
-            preds = model.generate(input_ids=input_ids, attention_mask=attention_mask, num_beams=beam_size)
+            preds = model.generate(
+                input_ids=input_ids,
+                attention_mask=attention_mask,
+                num_beams=beam_size,
+                sid_depth=eval_loader.dataset.target_sid_depth,
+                logits_processor=logits_processor,
+            )
             preds = preds[:, 1:]  # Exclude the start token
             preds = preds.reshape(input_ids.shape[0], beam_size, -1)  # Reshape to (batch_size, beam_size, seq_len)
             pos_index = calculate_pos_index(preds, labels, maxk=beam_size)
@@ -259,16 +275,8 @@ if __name__ == "__main__":
         mode='evaluation',
         max_len=config['max_len']
     )
-    test_dataset = GenRecDataset(
-        dataset_path=config['dataset_path'] + '/test.parquet',
-        code_path=config['code_path'],
-        mode='evaluation',
-        max_len=config['max_len']
-    )
-
     train_dataloader = GenRecDataLoader(train_dataset, batch_size=config['batch_size'], shuffle=True)
     validation_dataloader = GenRecDataLoader(validation_dataset, batch_size=config['infer_size'], shuffle=False)
-    test_dataloader = GenRecDataLoader(test_dataset, batch_size=config['infer_size'], shuffle=False)
     
     # print(f"Train dataset size: {len(train_dataset)}")
     # print(f"Validation dataset size: {len(validation_dataset)}")
@@ -296,20 +304,35 @@ if __name__ == "__main__":
         avg_recalls, avg_ndcgs = evaluate(model, validation_dataloader, config['topk_list'], config['beam_size'], device)
         logging.info(f"Validation Dataset: {avg_recalls}")
         logging.info(f"Validation Dataset: {avg_ndcgs}")
-        if avg_ndcgs['NDCG@20'] > best_ndcg:
-            best_ndcg = avg_ndcgs['NDCG@20']
+        if avg_ndcgs['NDCG@10'] > best_ndcg:
+            best_ndcg = avg_ndcgs['NDCG@10']
             early_stop_counter = 0  # Reset early stop counter
-            test_avg_recalls, test_avg_ndcgs = evaluate(model, test_dataloader, config['topk_list'], config['beam_size'], device)
-            logging.info(f"Best NDCG@20: {best_ndcg}")
-            logging.info(f"Test Dataset: {test_avg_recalls}")
-            logging.info(f"Test Dataset: {test_avg_ndcgs}")
+            logging.info(f"Best constrained validation NDCG@10: {best_ndcg}")
             # Save the best model
             torch.save(model.state_dict(), config['save_path'])
             logging.info(f"Best model saved to {config['save_path']}")
         else:
             early_stop_counter += 1
-            logging.info(f"No improvement in NDCG@20. Early stop counter: {early_stop_counter}")
+            logging.info(f"No improvement in constrained validation NDCG@10. Early stop counter: {early_stop_counter}")
             if early_stop_counter >= config['early_stop']:
                 logging.info("Early stopping triggered.")
                 break
+
+    # The locked test split is loaded and evaluated exactly once, after model
+    # selection has finished on validation constrained NDCG@10.
+    model.load_state_dict(torch.load(config['save_path'], map_location=device))
+    test_dataset = GenRecDataset(
+        dataset_path=config['dataset_path'] + '/test.parquet',
+        code_path=config['code_path'],
+        mode='evaluation',
+        max_len=config['max_len']
+    )
+    test_dataloader = GenRecDataLoader(
+        test_dataset, batch_size=config['infer_size'], shuffle=False
+    )
+    test_avg_recalls, test_avg_ndcgs = evaluate(
+        model, test_dataloader, config['topk_list'], config['beam_size'], device
+    )
+    logging.info(f"Locked Test Dataset: {test_avg_recalls}")
+    logging.info(f"Locked Test Dataset: {test_avg_ndcgs}")
         

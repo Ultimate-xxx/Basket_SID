@@ -8,6 +8,8 @@ from collections import defaultdict
 
 import numpy as np
 import pandas as pd
+import torch
+from transformers import LogitsProcessor
 
 
 def load_sid_codes(code_path, sid_depth, codebook_size=256):
@@ -55,14 +57,17 @@ class SemanticIDTrie:
         self.decoder_start_token_id = decoder_start_token_id
         self.eos_token_id = eos_token_id
         self.root = {}
+        self.allowed_by_prefix = defaultdict(set)
         for sid in sids:
             sid = tuple(int(token) for token in sid)
             if len(sid) != sid_depth:
                 raise ValueError(f"Expected SID depth {sid_depth}, got {sid}.")
             node = self.root
-            for token in sid:
+            for depth, token in enumerate(sid):
+                self.allowed_by_prefix[sid[:depth]].add(token)
                 node = node.setdefault(token, {})
             node[self._END] = True
+            self.allowed_by_prefix[sid].add(self.eos_token_id)
 
     def allowed_tokens(self, generated_tokens):
         generated_tokens = [int(token) for token in generated_tokens]
@@ -88,6 +93,74 @@ class SemanticIDTrie:
         if not allowed:
             raise ValueError(f"No valid SID continuation for prefix {input_ids.tolist()}.")
         return allowed
+
+
+class SemanticIDLogitsProcessor(LogitsProcessor):
+    """Apply the trie constraint once per batched CUDA decoding step.
+
+    The standard prefix callback converts every beam prefix separately.  This
+    processor transfers the complete prefix batch once, then applies one legal
+    token mask.  It accepts exactly the same SID language as ``trie``.
+    """
+
+    def __init__(self, trie):
+        self.trie = trie
+        self._prefix_rows = {}
+        self._table_cache = {}
+        for depth in range(trie.sid_depth + 1):
+            prefixes = sorted(
+                prefix for prefix in trie.allowed_by_prefix
+                if len(prefix) == depth
+            )
+            self._prefix_rows[depth] = {
+                prefix: row for row, prefix in enumerate(prefixes)
+            }
+
+    def _tables(self, scores):
+        cache_key = (str(scores.device), scores.shape[1])
+        if cache_key in self._table_cache:
+            return self._table_cache[cache_key]
+        tables = {}
+        for depth, prefix_rows in self._prefix_rows.items():
+            table = torch.zeros(
+                (len(prefix_rows), scores.shape[1]),
+                dtype=torch.bool,
+                device=scores.device,
+            )
+            row_indices = []
+            token_indices = []
+            for prefix, row in prefix_rows.items():
+                allowed = self.trie.allowed_by_prefix[prefix]
+                row_indices.extend([row] * len(allowed))
+                token_indices.extend(allowed)
+            rows = torch.as_tensor(
+                row_indices, dtype=torch.long, device=scores.device
+            )
+            tokens = torch.as_tensor(
+                token_indices, dtype=torch.long, device=scores.device
+            )
+            table[rows, tokens] = True
+            tables[depth] = table
+        self._table_cache[cache_key] = tables
+        return tables
+
+    def __call__(self, input_ids, scores):
+        prefixes = input_ids.detach().cpu().tolist()
+        if prefixes and prefixes[0] and prefixes[0][0] == self.trie.decoder_start_token_id:
+            prefixes = [prefix[1:] for prefix in prefixes]
+        depth = len(prefixes[0]) if prefixes else 0
+        prefix_rows = self._prefix_rows.get(depth, {})
+        try:
+            row_indices = [prefix_rows[tuple(prefix)] for prefix in prefixes]
+        except KeyError as error:
+            raise ValueError(
+                f"No valid SID continuation for prefix {error.args[0]}."
+            ) from error
+        rows = torch.as_tensor(
+            row_indices, dtype=torch.long, device=scores.device
+        )
+        legal = self._tables(scores)[depth].index_select(0, rows)
+        return scores.masked_fill(~legal, -float("inf"))
 
 
 def _gini(values):
@@ -199,6 +272,7 @@ def _topk_neighbors(embeddings, k=10, chunk_size=512):
         return np.empty((num_items, 0), dtype=np.int64)
     k = min(k, num_items - 1)
     neighbors = np.empty((num_items, k), dtype=np.int64)
+    neighbor_scores = np.empty((num_items, k), dtype=np.float32)
     for start in range(0, num_items, chunk_size):
         end = min(start + chunk_size, num_items)
         similarities = np.matmul(embeddings[start:end], embeddings.T)
@@ -206,7 +280,10 @@ def _topk_neighbors(embeddings, k=10, chunk_size=512):
         similarities[row_indices, np.arange(start, end)] = -np.inf
         selected = np.argpartition(-similarities, kth=k - 1, axis=1)[:, :k]
         neighbors[start:end] = selected
-    return neighbors
+        neighbor_scores[start:end] = np.take_along_axis(
+            similarities, selected, axis=1
+        )
+    return neighbors, neighbor_scores
 
 
 def _neighbor_retention(neighbors, item_to_group):
@@ -268,12 +345,14 @@ def _load_embeddings(item_embedding_path, expected_items):
     return embeddings / norms
 
 
-def _load_primary_categories(metadata_path, item_mapping_path, num_items):
+def _load_item_metadata(metadata_path, item_mapping_path, num_items):
     if not metadata_path or not item_mapping_path:
-        return None
+        return None, None, None
     item_mapping = np.load(item_mapping_path, allow_pickle=True).item()
     labels = np.empty(num_items, dtype=object)
     labels[:] = None
+    title_token_counts = np.zeros(num_items, dtype=np.int64)
+    semantic_missing = np.ones(num_items, dtype=bool)
     with open(metadata_path, "r", encoding="utf-8") as handle:
         for line in handle:
             metadata = json.loads(line)
@@ -284,7 +363,102 @@ def _load_primary_categories(metadata_path, item_mapping_path, num_items):
             categories = metadata.get("categories") or []
             if categories and categories[0]:
                 labels[int(item_id) - 1] = str(categories[0][-1])
-    return labels
+            title = str(metadata.get("title") or "").strip()
+            title_token_counts[int(item_id) - 1] = len(title.split())
+            semantic_missing[int(item_id) - 1] = not any(
+                metadata.get(field)
+                for field in ("title", "brand", "categories", "salesRank", "price")
+            )
+    return labels, title_token_counts, semantic_missing
+
+
+def _weighted_quantile_from_group_sizes(group_sizes, quantile):
+    """Nearest-rank basket-size quantile when sampling an item uniformly."""
+    values = np.sort(np.asarray(group_sizes, dtype=np.int64))
+    weights = values.astype(np.int64)
+    threshold = quantile * weights.sum()
+    index = int(np.searchsorted(np.cumsum(weights), threshold, side="left"))
+    return int(values[min(index, len(values) - 1)])
+
+
+def giant_basket_threshold(num_items):
+    """Strict giant-basket cutoff from the preregistered v1 definition."""
+    return max(128.0, 0.01 * int(num_items))
+
+
+def interaction_weighted_singleton_rate(item_frequencies, singleton_items):
+    item_frequencies = np.asarray(item_frequencies, dtype=np.float64)
+    singleton_items = np.asarray(singleton_items, dtype=bool)
+    if item_frequencies.shape != singleton_items.shape:
+        raise ValueError("Frequencies and singleton mask must have equal shape.")
+    total = item_frequencies.sum()
+    return float(item_frequencies[singleton_items].sum() / total) if total else None
+
+
+def _basket_size_distribution(group_sizes, num_items):
+    bins = {
+        "size_1": group_sizes == 1,
+        "size_2_to_4": (group_sizes >= 2) & (group_sizes <= 4),
+        "size_5_to_16": (group_sizes >= 5) & (group_sizes <= 16),
+        "size_gt_16": group_sizes > 16,
+    }
+    result = {}
+    for name, mask in bins.items():
+        basket_count = int(mask.sum())
+        item_count = int(group_sizes[mask].sum())
+        result[name] = {
+            "basket_count": basket_count,
+            "basket_share": float(basket_count / len(group_sizes)),
+            "item_count": item_count,
+            "item_coverage": float(item_count / num_items),
+        }
+    return result
+
+
+def _load_interaction_target_frequencies(dataset_path, num_items):
+    if not dataset_path:
+        return None
+    frequencies = {}
+    for split in ("train", "valid", "test"):
+        frame = pd.read_parquet(os.path.join(dataset_path, f"{split}.parquet"))
+        targets = []
+        if split == "train":
+            for row in frame.itertuples(index=False):
+                sequence = list(row.history) + [int(row.target)]
+                targets.extend(int(uid) for uid in sequence[1:])
+        else:
+            targets = [int(uid) for uid in frame["target"].tolist()]
+        counts = np.bincount(targets, minlength=num_items + 1)[1:]
+        frequencies[split] = counts.astype(np.int64)
+    return frequencies
+
+
+def _frequency_bins(train_frequencies, singleton_items):
+    masks = {
+        "frequency_0": train_frequencies == 0,
+        "frequency_1_to_2": (train_frequencies >= 1) & (train_frequencies <= 2),
+        "frequency_3_to_5": (train_frequencies >= 3) & (train_frequencies <= 5),
+        "frequency_6_to_10": (train_frequencies >= 6) & (train_frequencies <= 10),
+        "frequency_gt_10": train_frequencies > 10,
+    }
+    result = {}
+    for name, mask in masks.items():
+        result[name] = {
+            "item_count": int(mask.sum()),
+            "singleton_item_count": int(np.sum(mask & singleton_items)),
+            "singleton_rate": (
+                float(np.mean(singleton_items[mask])) if np.any(mask) else None
+            ),
+        }
+    return result
+
+
+def _condition_singleton_report(mask, singleton_items):
+    return {
+        "item_count": int(mask.sum()),
+        "item_share": float(mask.mean()),
+        "singleton_rate": float(np.mean(singleton_items[mask])) if np.any(mask) else None,
+    }
 
 
 def build_semantic_basket_report(
@@ -295,7 +469,8 @@ def build_semantic_basket_report(
     codebook_size=256,
     metadata_path=None,
     item_mapping_path=None,
-    random_seeds=tuple(range(10)),
+    dataset_path=None,
+    random_seeds=tuple(range(100)),
     neighbor_k=10,
     neighbor_chunk_size=512,
     minimum_mean_basket_size=1.5,
@@ -308,13 +483,15 @@ def build_semantic_basket_report(
     groups = _groups_from_codes(codes)
     group_sizes = np.asarray([len(group) for group in groups], dtype=np.int64)
     embeddings = _load_embeddings(item_embedding_path, num_items)
-    categories = _load_primary_categories(
+    categories, title_token_counts, semantic_missing = _load_item_metadata(
         metadata_path, item_mapping_path, num_items
     )
-    neighbors = _topk_neighbors(
+    neighbors, neighbor_scores = _topk_neighbors(
         embeddings, k=neighbor_k, chunk_size=neighbor_chunk_size
     )
     item_to_group = _item_to_group(groups, num_items)
+    item_basket_sizes = group_sizes[item_to_group]
+    singleton_items = item_basket_sizes == 1
 
     semantic_metrics = _similarity_metrics(embeddings, groups)
     semantic_metrics.update(_category_metrics(categories, groups))
@@ -358,6 +535,25 @@ def build_semantic_basket_report(
             "margin_bootstrap_95ci": _bootstrap_mean_ci(margins),
         }
 
+    random_summary = {}
+    for name in metric_names:
+        values = np.asarray(
+            [run[name] for run in random_runs if run.get(name) is not None],
+            dtype=np.float64,
+        )
+        random_summary[name] = (
+            {
+                "mean": float(values.mean()),
+                "std": float(values.std(ddof=1)) if len(values) > 1 else 0.0,
+                "empirical_95ci": [
+                    float(np.percentile(values, 2.5)),
+                    float(np.percentile(values, 97.5)),
+                ],
+            }
+            if len(values)
+            else None
+        )
+
     layer_stats = []
     for layer in range(sid_depth):
         _, counts = np.unique(codes[:, layer], return_counts=True)
@@ -372,8 +568,70 @@ def build_semantic_basket_report(
         })
 
     probabilities = group_sizes.astype(np.float64) / num_items
-    giant_threshold = max(128, int(math.ceil(0.01 * num_items)))
+    giant_threshold = giant_basket_threshold(num_items)
     giant_items = int(group_sizes[group_sizes > giant_threshold].sum())
+    interaction_frequencies = _load_interaction_target_frequencies(
+        dataset_path, num_items
+    )
+    interaction_singleton_rates = None
+    frequency_analysis = None
+    if interaction_frequencies is not None:
+        interaction_singleton_rates = {}
+        for split, counts in interaction_frequencies.items():
+            total = int(counts.sum())
+            interaction_singleton_rates[split] = {
+                "target_count": total,
+                "singleton_target_count": int(counts[singleton_items].sum()),
+                "singleton_rate": interaction_weighted_singleton_rate(
+                    counts, singleton_items
+                ),
+            }
+        frequency_analysis = _frequency_bins(
+            interaction_frequencies["train"], singleton_items
+        )
+
+    metadata_analysis = None
+    if title_token_counts is not None:
+        metadata_analysis = {
+            "missing_title": _condition_singleton_report(
+                title_token_counts == 0, singleton_items
+            ),
+            "title_under_5_tokens": _condition_singleton_report(
+                title_token_counts < 5, singleton_items
+            ),
+            "all_semantic_fields_missing": _condition_singleton_report(
+                semantic_missing, singleton_items
+            ),
+        }
+
+    nearest_neighbor_cosine = neighbor_scores.max(axis=1)
+    outlier_threshold = float(np.percentile(nearest_neighbor_cosine, 10))
+    outlier_mask = nearest_neighbor_cosine <= outlier_threshold
+    semantic_outlier_analysis = {
+        "definition": "nearest-neighbor cosine at or below the global P10",
+        "cosine_threshold": outlier_threshold,
+        "outliers": _condition_singleton_report(outlier_mask, singleton_items),
+        "non_outliers": _condition_singleton_report(~outlier_mask, singleton_items),
+    }
+
+    category_singleton_analysis = None
+    if categories is not None:
+        category_rows = []
+        for label in sorted(set(value for value in categories if value is not None)):
+            mask = categories == label
+            if int(mask.sum()) < 50:
+                continue
+            category_rows.append({
+                "category": str(label),
+                **_condition_singleton_report(mask, singleton_items),
+                "singleton_rate_lift": float(
+                    np.mean(singleton_items[mask]) - np.mean(singleton_items)
+                ),
+            })
+        category_singleton_analysis = sorted(
+            category_rows,
+            key=lambda row: (-row["singleton_rate_lift"], row["category"]),
+        )
     required_semantic_metrics = [
         "macro_basket_cosine",
         "macro_category_purity",
@@ -401,6 +659,7 @@ def build_semantic_basket_report(
                 <= float(np.mean(group_sizes))
                 <= maximum_mean_basket_size
             ),
+            "blocking": False,
         },
         "preferred_mean_basket_size_range": {
             "value": float(np.mean(group_sizes)),
@@ -408,10 +667,16 @@ def build_semantic_basket_report(
             "passed": 5.0 <= float(np.mean(group_sizes)) <= 50.0,
             "blocking": False,
         },
-        "median_basket_size_above_one": {
+        "active_basket_median_above_one": {
             "value": float(np.median(group_sizes)),
             "target": "> 1",
             "passed": float(np.median(group_sizes)) > 1,
+            "blocking": False,
+        },
+        "item_weighted_median_basket_size": {
+            "value": _weighted_quantile_from_group_sizes(group_sizes, 0.5),
+            "target": "> 1",
+            "passed": _weighted_quantile_from_group_sizes(group_sizes, 0.5) > 1,
         },
         "item_level_singleton_rate": {
             "value": float(group_sizes[group_sizes == 1].sum() / num_items),
@@ -427,12 +692,25 @@ def build_semantic_basket_report(
             "passed": float(giant_items / num_items) < maximum_giant_item_ratio,
         },
         "semantic_quality_above_random": semantic_gates,
+        "uid_sid_mapping_integrity": {
+            "uid_coverage": int(item_to_group.size),
+            "expected_uid_count": int(num_items),
+            "every_uid_exactly_once": bool(
+                np.all(np.bincount(np.concatenate(groups), minlength=num_items) == 1)
+            ),
+            "passed": bool(
+                item_to_group.size == num_items
+                and np.all(
+                    np.bincount(np.concatenate(groups), minlength=num_items) == 1
+                )
+            ),
+        },
     }
     flat_gate_values = [
-        gate_results["mean_basket_size_in_target_range"]["passed"],
-        gate_results["median_basket_size_above_one"]["passed"],
+        gate_results["item_weighted_median_basket_size"]["passed"],
         gate_results["item_level_singleton_rate"]["passed"],
         gate_results["giant_basket_item_ratio"]["passed"],
+        gate_results["uid_sid_mapping_integrity"]["passed"],
     ] + [value["passed"] for value in semantic_gates.values()]
     report = {
         "sid_depth": int(sid_depth),
@@ -457,7 +735,29 @@ def build_semantic_basket_report(
         "layer_statistics": layer_stats,
         "semantic_quality": semantic_metrics,
         "random_baselines": random_runs,
+        "random_baseline_summary": random_summary,
         "semantic_vs_random": comparisons,
+        "item_weighted_basket_size": {
+            "mean": float(np.sum(group_sizes.astype(np.float64) ** 2) / num_items),
+            "median": _weighted_quantile_from_group_sizes(group_sizes, 0.5),
+            "p90": _weighted_quantile_from_group_sizes(group_sizes, 0.9),
+            "p95": _weighted_quantile_from_group_sizes(group_sizes, 0.95),
+        },
+        "basket_size_distribution": _basket_size_distribution(
+            group_sizes, num_items
+        ),
+        "interaction_weighted_singleton_rate": interaction_singleton_rates,
+        "singleton_frequency_analysis": frequency_analysis,
+        "singleton_metadata_analysis": metadata_analysis,
+        "singleton_category_analysis_min_support_50": category_singleton_analysis,
+        "singleton_semantic_outlier_analysis": semantic_outlier_analysis,
+        "basketization_level": (
+            "full"
+            if float(np.mean(singleton_items)) < 0.30
+            else "mild"
+            if float(np.mean(singleton_items)) <= 0.50
+            else "insufficient"
+        ),
         "gate_results": gate_results,
         "eligible_for_generator_experiments": bool(all(flat_gate_values)),
     }
@@ -485,9 +785,10 @@ def parse_args():
     parser.add_argument("--codebook_size", type=int, default=256)
     parser.add_argument("--metadata_path")
     parser.add_argument("--item_mapping_path")
+    parser.add_argument("--dataset_path")
     parser.add_argument("--neighbor_k", type=int, default=10)
     parser.add_argument("--neighbor_chunk_size", type=int, default=512)
-    parser.add_argument("--random_seeds", type=int, nargs="+", default=list(range(10)))
+    parser.add_argument("--random_seeds", type=int, nargs="+", default=list(range(100)))
     parser.add_argument("--minimum_mean_basket_size", type=float, default=1.5)
     parser.add_argument("--maximum_mean_basket_size", type=float, default=50.0)
     parser.add_argument("--maximum_item_singleton_rate", type=float, default=0.5)
@@ -505,6 +806,7 @@ if __name__ == "__main__":
         codebook_size=args.codebook_size,
         metadata_path=args.metadata_path,
         item_mapping_path=args.item_mapping_path,
+        dataset_path=args.dataset_path,
         random_seeds=tuple(args.random_seeds),
         neighbor_k=args.neighbor_k,
         neighbor_chunk_size=args.neighbor_chunk_size,

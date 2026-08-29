@@ -1,0 +1,63 @@
+{
+  "experiment": "d2_cost_aware_v1.1",
+  "status": "preregistered_before_execution",
+  "parent_experiment": "semantic_basket_v1",
+  "frozen_inputs": {
+    "checkpoint": "/data/xsh/tiger_runs/semantic_basket_v1/unique/seed_2025/best_model.pth",
+    "d2_codes": "/data/xsh/TIGER-main/data/Beauty/Beauty_t5_rqvae.npy",
+    "unique_validation_predictions": "/data/xsh/tiger_runs/semantic_basket_v1/unique/seed_2025/valid_budget_predictions.npz",
+    "v1_results_archive_sha256": "a2987c0a89ba295e5b02aef66acc2f51d33ec073c1ff3ff4cb1de453f04fa055",
+    "v1_code_archive_sha256": "6f01cbd5556b30192a02c653b2d12b6012a706ef5e36bafc2c698d0ac89266d8"
+  },
+  "score": "log P(b|H) - lambda * log(|B_b|)",
+  "lambda_grid": [0.25, 0.5, 0.75, 1.0],
+  "lambda_selection_rule": "smallest lambda passing every zero-shot admission gate",
+  "decode": {
+    "topk_beam": 20,
+    "candidate_budget_beam": 200,
+    "matched_unique_beam": 260,
+    "candidate_budgets": [50, 100, 200],
+    "constrained": true,
+    "whole_baskets_only": true
+  },
+  "zero_shot_admission_gates": {
+    "BasketHit@10_vs_Popularity_bootstrap_ci_lower": ">0",
+    "rho100": ">=0.70",
+    "at_least_two_rhos": ">=0.70",
+    "all_rhos": ">=0.60",
+    "top10_candidate_mean": "<=200",
+    "top10_candidate_p95": "<=500",
+    "size_2_to_8_vs_popularity_bootstrap_ci_lower": ">0",
+    "size_gt_16_hit_share": "<0.50",
+    "dominance": "<=2",
+    "robustness_without_size_gt_16": ">=0.80",
+    "constrained_invalid_rate": "=0",
+    "uid_mapping": "100% coverage and no duplicate UID"
+  },
+  "finetune": {
+    "enabled_only_after_zero_shot_pass": true,
+    "history_depth": 2,
+    "target_depth": 2,
+    "optimizer": "AdamW",
+    "learning_rate": 0.00005,
+    "batch_size": 256,
+    "max_epochs": 30,
+    "eval_every_epochs": 5,
+    "early_stop_evaluations": 3,
+    "checkpoint_metric": "validation constrained cost-aware NDCG@10",
+    "decode_uses_selected_cost_lambda": true
+  },
+  "forbidden": [
+    "ordinary d2 fine-tuning",
+    "K=64 tokenizer",
+    "K=32 tokenizer",
+    "changing semantic_basket_v1 thresholds",
+    "reading or evaluating the test split before all validation gates pass"
+  ],
+  "failure_branch": {
+    "condition": "no lambda passes zero-shot gates",
+    "next_experiment": "adaptive_d2_d3_prefix_v1",
+    "rule": "split only d2 baskets with size >16 into their existing d3 sub-baskets"
+  },
+  "run_root": "/data/xsh/tiger_runs/d2_cost_aware_v1.1"
+}
