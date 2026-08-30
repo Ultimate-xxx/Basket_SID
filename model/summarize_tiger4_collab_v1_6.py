@@ -8,6 +8,7 @@ import numpy as np
 
 from basket_metrics import paired_bootstrap_difference
 from collaborative_softcap_v1_6 import EXPERIMENT, write_json
+from tiger4_collab_fusion_v1_6 import aggregate_by_user
 
 
 SEEDS = (2025, 2026, 2027)
@@ -27,6 +28,7 @@ def main(args):
     if args.split == "test" and not args.allow_test:
         raise ValueError("Test summary is locked.")
     runs, recall_differences, ndcg_differences = {}, [], []
+    reference_users = None
     union_recall, union_ndcg = [], []
     tiger_recall, tiger_ndcg = [], []
     for seed in SEEDS:
@@ -40,14 +42,26 @@ def main(args):
             os.path.join(directory, f"{args.split}_fusion_per_sample.npz"),
             allow_pickle=False,
         ) as per_sample:
-            recall_difference = (
+            recall_sample_difference = (
                 per_sample["candidate_union_Recall@10"]
                 - per_sample["tiger4_Recall@10"]
             )
-            ndcg_difference = (
+            ndcg_sample_difference = (
                 per_sample["candidate_union_NDCG@10"]
                 - per_sample["tiger4_NDCG@10"]
             )
+            users, recall_difference = aggregate_by_user(
+                recall_sample_difference, per_sample["user_id"]
+            )
+            ndcg_users, ndcg_difference = aggregate_by_user(
+                ndcg_sample_difference, per_sample["user_id"]
+            )
+        if not np.array_equal(users, ndcg_users):
+            raise AssertionError("Recall and NDCG user arrays differ.")
+        if reference_users is None:
+            reference_users = users
+        elif not np.array_equal(reference_users, users):
+            raise AssertionError("Training seeds do not contain the same evaluation users.")
         recall_differences.append(recall_difference)
         ndcg_differences.append(ndcg_difference)
         union_recall.append(report["metrics"]["candidate_union"]["Recall@10"])
@@ -60,8 +74,8 @@ def main(args):
             "recall10_difference": float(recall_difference.mean()),
             "ndcg10_difference": float(ndcg_difference.mean()),
         }
-    recall_pooled = np.concatenate(recall_differences)
-    ndcg_pooled = np.concatenate(ndcg_differences)
+    recall_pooled = np.stack(recall_differences).mean(axis=0)
+    ndcg_pooled = np.stack(ndcg_differences).mean(axis=0)
     aggregate = {
         "experiment": EXPERIMENT,
         "split": args.split,

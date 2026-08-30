@@ -18,6 +18,7 @@ from collaborative_softcap_v1_6 import (  # noqa: E402
 )
 from dataset import item2code  # noqa: E402
 from tiger4_collab_fusion_v1_6 import (  # noqa: E402
+    aggregate_by_user,
     candidate_union,
     ranked_metrics,
     stable_calibration_user,
@@ -130,6 +131,11 @@ class SoftCapCollaborativeV16Test(unittest.TestCase):
         self.assertEqual(report["Recall@5"], 1.0)
         self.assertAlmostEqual(report["NDCG@5"], (1 / np.log2(3) + 1) / 2)
         self.assertEqual(per_sample["Recall@CandidateBudget50"].tolist(), [1.0, 1.0])
+        users, values = aggregate_by_user(
+            np.asarray([1.0, 0.0, 1.0]), np.asarray([7, 7, 9])
+        )
+        self.assertEqual(users.tolist(), [7, 9])
+        self.assertEqual(values.tolist(), [0.5, 1.0])
 
 
 if __name__ == "__main__":

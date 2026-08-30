@@ -360,6 +360,17 @@ def ranked_metrics(rankings, targets):
     return report, per_sample
 
 
+def aggregate_by_user(values, user_ids):
+    values = np.asarray(values, dtype=np.float64)
+    user_ids = np.asarray(user_ids, dtype=np.int64)
+    if values.shape != user_ids.shape:
+        raise ValueError("Metric values and user IDs must be sample aligned.")
+    users = np.unique(user_ids)
+    return users, np.asarray([
+        values[user_ids == user].mean() for user in users
+    ], dtype=np.float64)
+
+
 def load_linear_model(path):
     with open(path, "r", encoding="utf-8") as handle:
         model = json.load(handle)
@@ -427,12 +438,22 @@ def evaluate_fusion(args):
         ("rrf_diagnostic", rrf_rankings),
     ):
         reports[name], samples[name] = ranked_metrics(ranking, targets)
-    recall_boot = paired_bootstrap_difference(
-        samples["candidate_union"]["Recall@10"], samples["tiger4"]["Recall@10"]
+    recall_users, union_recall_user = aggregate_by_user(
+        samples["candidate_union"]["Recall@10"], data["user_ids"]
     )
-    ndcg_boot = paired_bootstrap_difference(
-        samples["candidate_union"]["NDCG@10"], samples["tiger4"]["NDCG@10"]
+    tiger_users, tiger_recall_user = aggregate_by_user(
+        samples["tiger4"]["Recall@10"], data["user_ids"]
     )
+    ndcg_users, union_ndcg_user = aggregate_by_user(
+        samples["candidate_union"]["NDCG@10"], data["user_ids"]
+    )
+    _, tiger_ndcg_user = aggregate_by_user(
+        samples["tiger4"]["NDCG@10"], data["user_ids"]
+    )
+    if not (np.array_equal(recall_users, tiger_users) and np.array_equal(recall_users, ndcg_users)):
+        raise AssertionError("Paired user metric arrays are not aligned.")
+    recall_boot = paired_bootstrap_difference(union_recall_user, tiger_recall_user)
+    ndcg_boot = paired_bootstrap_difference(union_ndcg_user, tiger_ndcg_user)
     mapping_integrity = verify_uid_alignment(
         args.semantic_code_path, args.collaborative_code_path
     ) == len(np.load(args.semantic_code_path, allow_pickle=False))
@@ -487,7 +508,7 @@ def evaluate_fusion(args):
     }
     os.makedirs(args.output_dir, exist_ok=True)
     write_json(os.path.join(args.output_dir, f"{args.split}_fusion_report.json"), result)
-    arrays = {"target_uid": targets}
+    arrays = {"target_uid": targets, "user_id": data["user_ids"]}
     for component, values in samples.items():
         for metric, array in values.items():
             arrays[f"{component}_{metric}"] = array

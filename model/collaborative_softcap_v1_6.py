@@ -290,11 +290,17 @@ def objective_parts(vectors, labels, alpha=0.1, beta=0.25):
     sizes = np.bincount(labels, minlength=clusters)
     if np.any(sizes <= 0):
         raise ValueError("Local objective received an empty cluster.")
-    centroids = np.stack([
-        normalize_rows(vectors[labels == label].sum(axis=0, keepdims=True))[0]
-        for label in range(clusters)
-    ])
-    distortion = float(np.sum(1.0 - np.sum(vectors * centroids[labels], axis=1)))
+    sums = np.zeros((clusters, vectors.shape[1]), dtype=np.float64)
+    np.add.at(sums, labels, vectors)
+    norms = np.linalg.norm(sums, axis=1)
+    centroids = np.zeros_like(sums)
+    nonzero = norms > 1e-12
+    centroids[nonzero] = sums[nonzero] / norms[nonzero, None]
+    for label in np.flatnonzero(~nonzero):
+        centroids[label] = vectors[np.flatnonzero(labels == label)[0]]
+    # For normalized points and centroid mu=S/||S||:
+    # sum_i(1-x_i dot mu_c) = n - sum_c ||S_c||.
+    distortion = float(len(vectors) - norms.sum())
     target = len(vectors) / clusters
     capacity = float(np.sum((sizes - target) ** 2) / MAX_BASKET_SIZE)
     singleton = int(np.sum(sizes == 1))
@@ -326,35 +332,62 @@ def initial_capacitated_assignment(vectors, centers, seed_indices, maximum=16):
 
 
 def refine_softcap(vectors, uids, labels, alpha, beta, maximum, max_iterations):
+    vectors = normalize_rows(vectors)
     labels = labels.copy()
-    current = objective_parts(vectors, labels, alpha, beta)
+    clusters = int(labels.max()) + 1
+    sizes = np.bincount(labels, minlength=clusters).astype(np.int64)
+    sums = np.zeros((clusters, vectors.shape[1]), dtype=np.float64)
+    np.add.at(sums, labels, vectors)
+    target_size = len(vectors) / clusters
+
+    def total_value(current_sums, current_sizes):
+        distortion = len(vectors) - np.linalg.norm(current_sums, axis=1).sum()
+        capacity = np.sum((current_sizes - target_size) ** 2) / MAX_BASKET_SIZE
+        singleton = np.sum(current_sizes == 1)
+        return float(distortion + alpha * capacity + beta * singleton)
+
+    current_total = total_value(sums, sizes)
     uid_order = np.argsort(uids, kind="stable")
     for _ in range(int(max_iterations)):
         changed = False
         for index in uid_order:
             source = int(labels[index])
-            if current["sizes"][source] <= 1:
+            if sizes[source] <= 1:
                 continue
-            best_total, best_label, best_parts = current["total"], source, None
-            for target in range(len(current["sizes"])):
-                if target == source or current["sizes"][target] >= maximum:
+            best_total, best_label = current_total, source
+            for target in range(clusters):
+                if target == source or sizes[target] >= maximum:
                     continue
-                trial = labels.copy()
-                trial[index] = target
-                parts = objective_parts(vectors, trial, alpha, beta)
-                if (parts["total"], target) < (best_total, best_label):
-                    best_total, best_label, best_parts = parts["total"], target, parts
-            if best_parts is not None and best_total < current["total"] - 1e-12:
-                labels[index], current, changed = best_label, best_parts, True
+                trial_sums = sums.copy()
+                trial_sizes = sizes.copy()
+                trial_sums[source] -= vectors[index]
+                trial_sums[target] += vectors[index]
+                trial_sizes[source] -= 1
+                trial_sizes[target] += 1
+                candidate = total_value(trial_sums, trial_sizes)
+                if (candidate, target) < (best_total, best_label):
+                    best_total, best_label = candidate, target
+            if best_label != source and best_total < current_total - 1e-12:
+                sums[source] -= vectors[index]
+                sums[best_label] += vectors[index]
+                sizes[source] -= 1
+                sizes[best_label] += 1
+                labels[index] = best_label
+                current_total, changed = best_total, True
         for left_position, left in enumerate(uid_order):
             for right in uid_order[left_position + 1:]:
-                if labels[left] == labels[right]:
+                left_label, right_label = int(labels[left]), int(labels[right])
+                if left_label == right_label:
                     continue
-                trial = labels.copy()
-                trial[left], trial[right] = trial[right], trial[left]
-                parts = objective_parts(vectors, trial, alpha, beta)
-                if parts["total"] < current["total"] - 1e-12:
-                    labels, current, changed = trial, parts, True
+                old_norm = np.linalg.norm(sums[left_label]) + np.linalg.norm(sums[right_label])
+                left_sum = sums[left_label] - vectors[left] + vectors[right]
+                right_sum = sums[right_label] - vectors[right] + vectors[left]
+                new_norm = np.linalg.norm(left_sum) + np.linalg.norm(right_sum)
+                candidate = current_total - (new_norm - old_norm)
+                if candidate < current_total - 1e-12:
+                    sums[left_label], sums[right_label] = left_sum, right_sum
+                    labels[left], labels[right] = right_label, left_label
+                    current_total, changed = candidate, True
         if not changed:
             break
     return canonicalize_labels(labels, uids)
