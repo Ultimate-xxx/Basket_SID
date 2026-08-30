@@ -1,0 +1,83 @@
+{
+  "experiment": "d2_local_kmeans_v1.3",
+  "status": "preregistered_before_execution",
+  "frozen_inputs": {
+    "rqvae_checkpoint": "/data/xsh/TIGER-main/rqvae/ckpt/Beauty/Jun-17-2025_15-21-52/best_collision_model.pth",
+    "rqvae_checkpoint_sha256": "911f4fa53aaea68bb0ea8e967e38963b59b0deb549c6c6766c85c702cf2860e9",
+    "item_embeddings": "/data/xsh/TIGER-main/data/Beauty/item_emb.parquet",
+    "item_embeddings_sha256": "a6b88b92b242c8d246568d11df40368da7a7cf4578803213c9d323f574f59376",
+    "rq_codes": "/data/xsh/TIGER-main/data/Beauty/Beauty_t5_rqvae.npy",
+    "rq_codes_sha256": "a9da056fa991ab6a00d418b453fd6e5ccde4854afd313b363306e8e501c55fcd",
+    "unique_checkpoint_seed_2025": "/data/xsh/tiger_runs/semantic_basket_v1/unique/seed_2025/best_model.pth",
+    "unique_checkpoint_seed_2025_sha256": "f02a4ae41b1d6984e1b0bd06337c91adab3b43d9505a05c3fa2ffb1befcbebce",
+    "unique_validation_predictions_seed_2025": "/data/xsh/tiger_runs/semantic_basket_v1/unique/seed_2025/valid_budget_predictions.npz",
+    "unique_validation_predictions_seed_2025_sha256": "b86853e2927d2be9002682ee4f42b7e9238b9ffe74e2b7ec1fd633a99e7592bb"
+  },
+  "mapping": {
+    "sid": ["RQ1", "LocalRQ2"],
+    "split_original_d2_size_above": 16,
+    "maximum_child_size": 16,
+    "minimum_new_child_size": 2,
+    "cluster_space": "L2-normalized residual entering RQ3",
+    "cluster_count": "ceil(original_basket_size/16)",
+    "random_state": 2025,
+    "restarts": 20,
+    "maximum_iterations": 100,
+    "local_rq2_capacity_per_rq1": 256,
+    "vocabulary_size": 1025,
+    "ordinary_baskets_unchanged": true,
+    "largest_child_retains_original_rq2": true,
+    "new_child_order": "minimum UID ascending",
+    "free_slot_order": "raw RQ2 ascending"
+  },
+  "training": {
+    "zero_shot": false,
+    "history_depth": 2,
+    "target_depth": 2,
+    "optimizer": "AdamW",
+    "learning_rate": 0.00005,
+    "global_batch_size": 256,
+    "world_size": 2,
+    "per_gpu_batch_size": 128,
+    "maximum_epochs": 30,
+    "evaluate_every_epochs": 5,
+    "early_stop_evaluations": 3,
+    "checkpoint_metric": "validation constrained BasketNDCG@10",
+    "scheduler": null,
+    "warmup": null
+  },
+  "decode": {
+    "score": "unmodified model log probability",
+    "topk_beam": 20,
+    "candidate_budget_beam": 200,
+    "matched_unique_beam": 260,
+    "candidate_budgets": [50, 100, 200],
+    "whole_baskets_only": true,
+    "constrained": true
+  },
+  "validation_gates": {
+    "rho100": ">=0.90",
+    "at_least_two_rhos": ">=0.85",
+    "all_rhos": ">=0.80",
+    "top10_candidate_mean": "<=200",
+    "top10_candidate_p95": "<=500",
+    "top10_candidate_max": "<=1000",
+    "basket_hit10_vs_popularity_ci_lower": ">0",
+    "basket_ndcg10_vs_popularity_ci_lower": ">0",
+    "size_2_to_8_vs_popularity_ci_lower": ">0",
+    "constrained_invalid_rate": "=0",
+    "uid_mapping": "100% coverage and no duplicates",
+    "final_go": "significant recall gain at any budget OR rho>=0.95 at any budget with depth 2 and CandidateBudget100 SID reduction>=25%"
+  },
+  "bootstrap": {"samples": 2000, "seed": 2025},
+  "random_partition_seeds": "0..99",
+  "test_split_locked_until_validation_pass": true,
+  "forbidden": [
+    "score calibration",
+    "variable SID depth",
+    "RQ3 in generator SID",
+    "vocabulary expansion",
+    "automatic threshold changes"
+  ],
+  "run_root": "/data/xsh/tiger_runs/d2_local_kmeans_v1.3"
+}
