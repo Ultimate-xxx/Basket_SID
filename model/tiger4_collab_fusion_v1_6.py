@@ -136,6 +136,12 @@ def verify_uid_alignment(semantic_codes, collaborative_codes):
         raise ValueError("Collaborative mapping must contain two raw SID codes.")
     if len(semantic) != len(collaborative):
         raise ValueError("Semantic and Collaborative mappings are not UID aligned.")
+    if np.any(semantic < 0) or np.any(semantic >= 256):
+        raise ValueError("Semantic raw SID code is outside 0..255.")
+    if np.any(collaborative < 0) or np.any(collaborative >= 256):
+        raise ValueError("Collaborative raw SID code is outside 0..255.")
+    if len({tuple(int(value) for value in row) for row in semantic}) != len(semantic):
+        raise ValueError("Four-token TIGER SID mapping is not UID unique.")
     return len(semantic)
 
 

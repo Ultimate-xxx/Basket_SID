@@ -2,6 +2,7 @@ import os
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -24,6 +25,8 @@ from tiger4_collab_fusion_v1_6 import (  # noqa: E402
     stable_calibration_user,
     uid_branch_rankings,
 )
+from tiger4_collab_decode_v1_6 import main as decode_main  # noqa: E402
+from tiger4_collab_fusion_v1_6 import prepare_features  # noqa: E402
 
 
 class SoftCapCollaborativeV16Test(unittest.TestCase):
@@ -136,6 +139,12 @@ class SoftCapCollaborativeV16Test(unittest.TestCase):
         )
         self.assertEqual(users.tolist(), [7, 9])
         self.assertEqual(values.tolist(), [0.5, 1.0])
+
+    def test_test_split_is_locked_before_any_artifact_read(self):
+        with self.assertRaisesRegex(ValueError, "Test split is locked"):
+            decode_main(SimpleNamespace(split="test", allow_test=False))
+        with self.assertRaisesRegex(ValueError, "Test feature extraction is locked"):
+            prepare_features(SimpleNamespace(split="test", allow_test=False))
 
 
 if __name__ == "__main__":
