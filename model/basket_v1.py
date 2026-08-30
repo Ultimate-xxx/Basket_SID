@@ -485,6 +485,13 @@ def evaluate_basket_model(args, model, device, split, history_depth):
         and np.array_equal(target_uids, budget_uids)
     ):
         raise AssertionError("d2 Top-K and budget decodes are not aligned.")
+    # Persist the exact constrained beam-200 ordering used by downstream
+    # preregistered component-level fusion.  This is validation-only unless
+    # the caller has explicitly unlocked the test split.
+    save_prediction_array(
+        os.path.join(args.output_dir, f"{split}_budget_predictions.npz"),
+        budget, target_sids, target_uids,
+    )
     unique_rankings, _, unique_uids = load_prediction_array(
         args.unique_budget_predictions
     )
