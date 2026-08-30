@@ -1,0 +1,136 @@
+{
+  "experiment": "tiger4_collab_softcap_v1.6",
+  "status": "preregistered_before_training",
+  "run_root": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6",
+  "frozen_inputs": {
+    "train_interactions": "/data/xsh/TIGER-main/data/Beauty/train.parquet",
+    "train_interactions_sha256": "0786dae13a1fcfa91dbd90cc362baa365fea9b2976ad4bfa494bc877ef1b2d2e",
+    "unique_rq_codes": "/data/xsh/TIGER-main/data/Beauty/Beauty_t5_rqvae.npy",
+    "unique_rq_codes_sha256": "a9da056fa991ab6a00d418b453fd6e5ccde4854afd313b363306e8e501c55fcd"
+  },
+  "collaborative_graph": {
+    "allowed_source": "train.parquet history union target only",
+    "validation_edges_forbidden": true,
+    "test_edges_forbidden": true,
+    "expected_user_count": 22363,
+    "expected_item_count": 12101,
+    "expected_train_covered_items": 12068,
+    "expected_train_cold_items": 33
+  },
+  "lightgcn": {
+    "embedding_dimension": 64,
+    "propagation_layers": 3,
+    "objective": "BPR with one resampled negative per positive per epoch",
+    "optimizer": "Adam",
+    "learning_rate": 0.001,
+    "l2_regularization": 0.0001,
+    "epochs": 200,
+    "random_seed": 2025
+  },
+  "collaborative_mapping": {
+    "sid": ["CollaborativeRQ1", "CollaborativeLocalRQ2"],
+    "vocabulary_size": 1025,
+    "maximum_active_first_level_slots": 255,
+    "active_first_level_raw_range": "0..254",
+    "allow_unused_first_level_slots": true,
+    "empty_first_level_rule": "deactivate without reseeding or donor splitting",
+    "first_level_n_init": 20,
+    "first_level_max_iterations": 100,
+    "first_level_random_seed": 2025,
+    "second_level_cluster_count": "ceil(coarse_size/16)",
+    "second_level_maximum_size": 16,
+    "second_level_minimum_size": null,
+    "capacity_alpha": 0.1,
+    "singleton_beta": 0.25,
+    "capacity_loss": "sum_c(n_c-n/k)^2/16",
+    "singleton_loss": "sum_c 1[n_c=1]",
+    "second_level_restarts": 20,
+    "second_level_max_iterations": 100,
+    "second_level_raw_slots": "0..255 independently within each RQ1",
+    "cold_first_level_slot": 255,
+    "cold_item_rule": "one singleton per train-cold UID",
+    "raw_zero_offset_rule": "raw RQ1 0 maps to token 1; raw LocalRQ2 0 maps to token 257; PAD 0 is invalid",
+    "mapping_fixed_across_training_seeds": true
+  },
+  "semantic_generator": {
+    "sid_depth": 4,
+    "optimizer": "Adam",
+    "learning_rate": 0.0001,
+    "dropout": 0.1,
+    "batch_size": 256,
+    "maximum_epochs": 200,
+    "early_stop_epochs": 10,
+    "best_metric": "validation constrained NDCG@10"
+  },
+  "collaborative_generator": {
+    "initialization": "same-seed four-token TIGER checkpoint",
+    "history_depth": 2,
+    "target_depth": 2,
+    "optimizer": "AdamW",
+    "learning_rate": 0.00005,
+    "global_batch_size": 256,
+    "world_size": 2,
+    "per_gpu_batch_size": 128,
+    "maximum_epochs": 30,
+    "evaluate_every_epochs": 5,
+    "early_stop_evaluations": 3,
+    "best_metric": "validation constrained BasketNDCG@10",
+    "scheduler": null,
+    "warmup": null
+  },
+  "candidate_pool": {
+    "pure_rerank": "four-token TIGER constrained beam260 UIDs",
+    "primary_union": "four-token TIGER beam260 UIDs union Collaborative Top-20 baskets expanded to UIDs",
+    "semantic_beam": 260,
+    "collaborative_beam": 20,
+    "candidate_budgets": [50, 100, 200],
+    "target_injection": "fusion train/calibration only; forbidden on validation/test"
+  },
+  "linear_fusion": {
+    "features": [
+      "semantic_logp",
+      "collaborative_logp",
+      "1/(60+semantic_rank) or 0 when absent",
+      "1/(60+collaborative_rank) or 0 when absent",
+      "semantic_present",
+      "collaborative_present",
+      "both_present"
+    ],
+    "forbidden_features": ["UID", "popularity", "category", "text", "basket size", "lambda calibration"],
+    "objective": "query-wise listwise softmax cross entropy",
+    "optimizer": "AdamW",
+    "learning_rate": 0.01,
+    "weight_decay": 0.0001,
+    "query_batch_size": 64,
+    "maximum_epochs": 100,
+    "calibration_patience": 10,
+    "user_split": "SHA256 user 90% fusion-train / 10% calibration",
+    "rrf_diagnostic_missing_rank": 201
+  },
+  "seed_2025_validation_go": {
+    "paired_bootstrap_samples": 2000,
+    "paired_bootstrap_seed": 2025,
+    "significance": "95% CI lower bound > 0",
+    "required": [
+      "Candidate-union Recall@10 > four-token TIGER Recall@10",
+      "Candidate-union NDCG@10 > four-token TIGER NDCG@10",
+      "UID mapping coverage 100% and no duplicate UID",
+      "constrained invalid rate each branch = 0",
+      "test split unread"
+    ]
+  },
+  "cross_seed_policy": {
+    "run_2026_2027_only_after_seed_2025_go": true,
+    "fixed": ["data split", "both SID mappings", "LightGCN embeddings", "hyperparameters", "fusion schema"],
+    "varied": ["generator initialization seed", "training data order seed"],
+    "test_once_per_seed_only_after_all_validation_gates": true
+  },
+  "forbidden": [
+    "UID prediction head or UID embedding feature",
+    "lambda_s or lambda_f calibration",
+    "adaptive d3",
+    "Semantic Local K-Means",
+    "validation or test interactions in LightGCN",
+    "test access before all validation gates"
+  ]
+}
