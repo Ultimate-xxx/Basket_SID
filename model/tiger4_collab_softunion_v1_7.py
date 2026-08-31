@@ -568,6 +568,40 @@ def train_softunion(feature_path, output_dir, seed=2025, device="cpu"):
     return report
 
 
+def smoke_softunion(feature_path, seed=2025, device="cpu"):
+    """Run one balanced 96-query backward pass without writing artifacts."""
+    set_seed(seed)
+    data = load_npz(feature_path)
+    train_queries = eligible_query_indices(data, calibration=False)
+    sem_mean, sem_std, col_mean, col_std = feature_statistics(data, train_queries)
+    torch_device = torch.device(device if torch.cuda.is_available() else "cpu")
+    model = MonotoneSoftUnion(sem_mean, sem_std, col_mean, col_std).to(torch_device)
+    tensors = tensor_data(data, torch_device)
+    groups = source_groups(data, train_queries)
+    sampler = CyclingSourceSampler(groups, 32, seed)
+    group_losses = []
+    for source in (S_ONLY, C_ONLY, OVERLAP):
+        group_losses.append(torch.stack([
+            query_groupwise_loss(model, tensors, data, query)
+            for query in sampler.take(source)
+        ]).mean())
+    loss = torch.stack(group_losses).mean()
+    loss.backward()
+    return {
+        "experiment": EXPERIMENT,
+        "query_batch_size": 96,
+        "queries_per_target_source": 32,
+        "loss": float(loss.detach().cpu()),
+        "finite_gradients": bool(all(
+            parameter.grad is not None and torch.isfinite(parameter.grad).all()
+            for parameter in model.parameters()
+        )),
+        "device": str(torch_device),
+        "artifacts_written": False,
+        "test_split_read": False,
+    }
+
+
 def load_model(checkpoint_path, device):
     value = torch.load(checkpoint_path, map_location=device)
     state = value["state_dict"]
@@ -793,7 +827,10 @@ def evaluate_softunion(
 
 def parse_args():
     parser = argparse.ArgumentParser(description="TIGER4 Collaborative Soft-Union v1.7")
-    parser.add_argument("--mode", choices=["export_lightgcn", "prepare", "train", "evaluate"], required=True)
+    parser.add_argument(
+        "--mode", choices=["export_lightgcn", "prepare", "smoke", "train", "evaluate"],
+        required=True,
+    )
     parser.add_argument("--preregistration")
     parser.add_argument("--output_dir", required=True)
     parser.add_argument("--legacy_feature_path")
@@ -825,6 +862,9 @@ def main(args):
             os.path.join(args.output_dir, f"{args.split}_softunion_features.npz"),
             args.split, args.allow_test,
         )
+    if args.mode == "smoke":
+        validate_preregistration(args.preregistration, require_resolved=True)
+        return smoke_softunion(args.feature_path, args.seed, args.device)
     if args.mode == "train":
         validate_preregistration(args.preregistration, require_resolved=True)
         return train_softunion(args.feature_path, args.output_dir, args.seed, args.device)

@@ -75,6 +75,14 @@ case "${phase}" in
     prepare_split train
     train_ranker
     ;;
+  smoke)
+    export_lightgcn
+    prepare_split train
+    CUDA_VISIBLE_DEVICES=0 "${python_bin}" "${module}" --mode smoke \
+      --preregistration "${resolved}" \
+      --feature_path "${feature_dir}/train_softunion_features.npz" \
+      --output_dir "${run_root}/smoke" --seed 2025 --device cuda:0
+    ;;
   evaluate)
     export_lightgcn
     prepare_split valid
@@ -92,7 +100,7 @@ case "${phase}" in
     exit 1
     ;;
   *)
-    echo "usage: $0 {export|prepare|train|evaluate|seed2025|test}" >&2
+    echo "usage: $0 {export|prepare|smoke|train|evaluate|seed2025|test}" >&2
     exit 2
     ;;
 esac
