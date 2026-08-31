@@ -1,0 +1,141 @@
+{
+  "experiment": "tiger4_collab_softunion_v1.7",
+  "status": "preregistered_before_ranker_training",
+  "run_root": "/data/xsh/tiger_runs/tiger4_collab_softunion_v1.7",
+  "frozen_v1_6_artifacts": {
+    "train_interactions": {
+      "path": "/data/xsh/TIGER-main/data/Beauty/train.parquet",
+      "sha256": "0786dae13a1fcfa91dbd90cc362baa365fea9b2976ad4bfa494bc877ef1b2d2e"
+    },
+    "semantic_sid_mapping": {
+      "path": "/data/xsh/TIGER-main/data/Beauty/Beauty_t5_rqvae.npy",
+      "sha256": "a9da056fa991ab6a00d418b453fd6e5ccde4854afd313b363306e8e501c55fcd"
+    },
+    "collaborative_sid_mapping": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/mappings/uid_to_collaborative_sid.npy",
+      "sha256": "43dda15b9039f6fb2347e55add4c4d5da143726819c99da942d2ced12b75a223"
+    },
+    "lightgcn_state": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/mappings/lightgcn_state.pth",
+      "sha256": "311861db5f83fee6263e527480b35f1e2fbd688ae000175b28fdc34d77bdee8d"
+    },
+    "lightgcn_item_embeddings": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/mappings/lightgcn_item_embeddings.npy",
+      "sha256": "21c82248a23457f4b345eb531e998b0c2828af7e1d5ad159adbd1338275d90ae"
+    },
+    "train_item_frequency": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/mappings/train_item_frequency.npy",
+      "sha256": "f3fb70c845c068cf5ee3aa650c85a3d760e00400d771ca94a33428522efdc877"
+    },
+    "seed2025_semantic_checkpoint": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/seed_2025/semantic/best_model.pth",
+      "sha256": "f02a4ae41b1d6984e1b0bd06337c91adab3b43d9505a05c3fa2ffb1befcbebce"
+    },
+    "seed2025_collaborative_checkpoint": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/seed_2025/collaborative/best_model.pth",
+      "sha256": "85a4ce33b6e3603ac35bb741d6b50e986ccdaf3c82537b13880de3295b6c97f6"
+    },
+    "seed2025_train_semantic_candidates": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/seed_2025/decode/train_semantic_beam260.npz",
+      "sha256": "0afa255f9b0e7c38a112d5930045edc56d329ddfde8f5a35aee6135f16720192"
+    },
+    "seed2025_train_collaborative_candidates": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/seed_2025/decode/train_collaborative_beam20.npz",
+      "sha256": "c03412b977603e3854c09f3447f9b7992428dc6c1f5d90f830e87fdfc4efd8f5"
+    },
+    "seed2025_valid_semantic_candidates": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/seed_2025/decode/valid_semantic_beam260.npz",
+      "sha256": "760f90de44c13f6a12e92968847b13253bb04b26cd34aac2f42f90fb5e3724c2"
+    },
+    "seed2025_valid_collaborative_candidates": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/seed_2025/decode/valid_collaborative_beam20.npz",
+      "sha256": "a4c607be9a0711ea8b376977dce8d92e8f2e8ec7db696c902017709dceb3dcc4"
+    },
+    "seed2025_train_legacy_features": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/seed_2025/fusion/train_fusion_features.npz",
+      "sha256": "3a7a6eba384edc03e538eb431515daa5d66c05e8c336aecf2e264447ee22e919"
+    },
+    "seed2025_valid_legacy_features": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/seed_2025/fusion/valid_fusion_features.npz",
+      "sha256": "0433c3433bd4bf30192ab1867c52fab248a7a4a192fccdf9f6a3e7588dc424fb"
+    },
+    "seed2025_old_validation_per_sample": {
+      "path": "/data/xsh/tiger_runs/tiger4_collab_softcap_v1.6/seed_2025/fusion/valid_fusion_per_sample.npz",
+      "sha256": "979fabe429944e777067f9874a4e27b5ef3fa32fff2ecd64a02ed521e7a39090"
+    }
+  },
+  "lightgcn_reconstruction": {
+    "embedding_dimension": 64,
+    "propagation_layers": 3,
+    "l2_normalize_users_and_items": true,
+    "require_reconstructed_item_array_equal": true,
+    "require_reconstructed_item_sha256_equal": true
+  },
+  "collaborative_reliability": {
+    "source": "LightGCN train-only raw item degree",
+    "quantile": 0.95,
+    "quantile_method": "nearest-rank",
+    "tau": null,
+    "expected_cold_item_count": 33,
+    "cold_item_reliability": 0.0,
+    "validation_or_test_tuning_forbidden": true
+  },
+  "candidate_union": {
+    "semantic_beam": 260,
+    "collaborative_sid_beam": 20,
+    "target_injection": false,
+    "neither_source_forbidden": true,
+    "candidate_budgets": [50, 100, 200]
+  },
+  "calibrators": {
+    "semantic_features": ["four_token_cumulative_logp", "semantic_reciprocal_rank"],
+    "collaborative_features": ["two_token_sid_logp", "collaborative_reciprocal_rank", "lightgcn_user_item_dot"],
+    "form": "independent monotone linear with softplus weights",
+    "standardization": "fusion-train eligible candidates, separately per branch",
+    "standardized_clip": [-5.0, 5.0],
+    "probability_clip": [0.000001, 0.999999],
+    "overlap_head": null,
+    "missing_branch_probability": 0.0,
+    "semantic_score_for_collaborative_only": "ignored"
+  },
+  "training": {
+    "user_split": "SHA256 user 90% train / 10% calibration",
+    "target_outside_union": "skip entire query",
+    "loss": "target-source-balanced and negative-source-balanced full-candidate groupwise listwise",
+    "negative_sampling": null,
+    "queries_per_target_source_per_update": 32,
+    "query_batch_size": 96,
+    "l2_on_positive_weights": 0.0001,
+    "optimizer": "Adam",
+    "learning_rate": 0.01,
+    "weight_decay": 0.0,
+    "scheduler": null,
+    "warmup": null,
+    "maximum_epochs": 100,
+    "calibration_patience": 10,
+    "seed": 2025
+  },
+  "seed2025_validation_gate": {
+    "bootstrap_samples": 2000,
+    "bootstrap_seed": 2025,
+    "old_union_candidate_budget_floor": {
+      "50": 0.19018020837991326,
+      "100": 0.2552430353709252,
+      "200": 0.3290703393999016
+    },
+    "collaborative_only_reference_count": 1625,
+    "semantic_only_reference_count": 2881,
+    "test_locked": true
+  },
+  "forbidden": [
+    "SID or LightGCN retraining",
+    "target injection",
+    "Neither source",
+    "overlap head",
+    "source indicator coefficients",
+    "basket size or frequency as calibrator inputs",
+    "RRF as final ranking",
+    "validation hyperparameter tuning",
+    "test access before all validation gates"
+  ]
+}
