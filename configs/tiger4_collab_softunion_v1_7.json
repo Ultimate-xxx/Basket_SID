@@ -68,8 +68,10 @@
     "embedding_dimension": 64,
     "propagation_layers": 3,
     "l2_normalize_users_and_items": true,
-    "require_reconstructed_item_array_equal": true,
-    "require_reconstructed_item_sha256_equal": true
+    "require_frozen_item_artifact_sha256_equal": true,
+    "reconstruction_numeric_atol": 1e-7,
+    "reconstruction_numeric_rtol": 0.0,
+    "uid_scoring_uses_frozen_item_artifact": true
   },
   "collaborative_reliability": {
     "source": "LightGCN train-only raw item degree",

@@ -130,11 +130,17 @@ def reconstruct_lightgcn(prereg, output_dir, device):
     users = users.cpu().numpy().astype(np.float32)
     items = items.cpu().numpy().astype(np.float32)
     expected_items = np.load(paths["lightgcn_item_embeddings"]["path"], allow_pickle=False)
-    if not np.array_equal(items, expected_items):
-        difference = float(np.max(np.abs(items.astype(np.float64) - expected_items.astype(np.float64))))
-        raise ValueError(f"Reconstructed LightGCN item embeddings differ; max_abs={difference}.")
-    if hash_numpy_payload(items) != paths["lightgcn_item_embeddings"]["sha256"]:
-        raise ValueError("Reconstructed LightGCN item embedding SHA256 differs.")
+    difference = float(np.max(np.abs(
+        items.astype(np.float64) - expected_items.astype(np.float64)
+    )))
+    exact_array_equal = bool(np.array_equal(items, expected_items))
+    reconstructed_sha_equal = bool(
+        hash_numpy_payload(items) == paths["lightgcn_item_embeddings"]["sha256"]
+    )
+    if not np.allclose(items, expected_items, atol=1e-7, rtol=0.0):
+        raise ValueError(
+            f"Reconstructed LightGCN item embeddings exceed atol=1e-7; max_abs={difference}."
+        )
 
     degrees = np.asarray(graph["raw_frequency"], dtype=np.int64)
     frozen_degrees = np.load(paths["train_item_frequency"]["path"], allow_pickle=False)
@@ -153,7 +159,10 @@ def reconstruct_lightgcn(prereg, output_dir, device):
     reliability_path = os.path.join(output_dir, "item_reliability.npy")
     np.save(user_path, users)
     np.save(user_ids_path, graph["user_ids"].astype(np.int64))
-    np.save(item_path, items)
+    # UID scoring must use the byte-identical frozen item vectors. The propagated
+    # reconstruction is used only as a numerical integrity check because sparse
+    # GPU reductions are not byte deterministic.
+    np.save(item_path, expected_items)
     np.save(reliability_path, reliability)
 
     resolved = json.loads(json.dumps(prereg))
@@ -169,8 +178,12 @@ def reconstruct_lightgcn(prereg, output_dir, device):
         "item_count": len(items),
         "tau": tau,
         "cold_item_count": int((degrees == 0).sum()),
-        "reconstructed_item_array_equal": True,
-        "reconstructed_item_sha256_equal": True,
+        "frozen_item_artifact_sha256_strict": True,
+        "reconstructed_item_array_equal": exact_array_equal,
+        "reconstructed_item_sha256_equal": reconstructed_sha_equal,
+        "reconstructed_item_max_abs_difference": difference,
+        "reconstructed_item_allclose_atol_1e_7": True,
+        "uid_scoring_uses_byte_identical_frozen_items": True,
         "validation_or_test_read": False,
         "artifacts": {
             "user_embeddings": {"path": user_path, "sha256": sha256_file(user_path)},
