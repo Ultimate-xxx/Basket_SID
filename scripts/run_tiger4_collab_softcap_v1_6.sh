@@ -35,17 +35,23 @@ decode_split() {
   local split=$2
   local unlock=${3:-}
   local seed_dir=${run_root}/seed_${seed}
-  CUDA_VISIBLE_DEVICES=0 "${python_bin}" "${project}/model/tiger4_collab_decode_v1_6.py" \
-    --component semantic --dataset_path "${dataset}" --code_path "${unique_codes}" \
-    --checkpoint_path "${seed_dir}/semantic/best_model.pth" \
-    --output_dir "${seed_dir}/decode" --split "${split}" --beam 260 \
-    --infer_size 8 --device cuda:0 ${unlock}
-  CUDA_VISIBLE_DEVICES=1 "${python_bin}" "${project}/model/tiger4_collab_decode_v1_6.py" \
-    --component collaborative --dataset_path "${dataset}" \
-    --code_path "${mapping_dir}/uid_to_collaborative_sid.npy" \
-    --checkpoint_path "${seed_dir}/collaborative/best_model.pth" \
-    --output_dir "${seed_dir}/decode" --split "${split}" --beam 20 \
-    --infer_size 64 --device cuda:0 ${unlock}
+  if [[ ! -s "${seed_dir}/decode/${split}_semantic_beam260.npz" || \
+        ! -s "${seed_dir}/decode/${split}_semantic_decode.json" ]]; then
+    CUDA_VISIBLE_DEVICES=0 "${python_bin}" "${project}/model/tiger4_collab_decode_v1_6.py" \
+      --component semantic --dataset_path "${dataset}" --code_path "${unique_codes}" \
+      --checkpoint_path "${seed_dir}/semantic/best_model.pth" \
+      --output_dir "${seed_dir}/decode" --split "${split}" --beam 260 \
+      --infer_size 8 --num_workers 0 --device cuda:0 ${unlock}
+  fi
+  if [[ ! -s "${seed_dir}/decode/${split}_collaborative_beam20.npz" || \
+        ! -s "${seed_dir}/decode/${split}_collaborative_decode.json" ]]; then
+    CUDA_VISIBLE_DEVICES=1 "${python_bin}" "${project}/model/tiger4_collab_decode_v1_6.py" \
+      --component collaborative --dataset_path "${dataset}" \
+      --code_path "${mapping_dir}/uid_to_collaborative_sid.npy" \
+      --checkpoint_path "${seed_dir}/collaborative/best_model.pth" \
+      --output_dir "${seed_dir}/decode" --split "${split}" --beam 20 \
+      --infer_size 64 --num_workers 0 --device cuda:0 ${unlock}
+  fi
 }
 
 prepare_and_evaluate() {
@@ -53,33 +59,39 @@ prepare_and_evaluate() {
   local split=$2
   local unlock=${3:-}
   local seed_dir=${run_root}/seed_${seed}
-  CUDA_VISIBLE_DEVICES=0,1 "${python_bin}" "${project}/model/tiger4_collab_fusion_v1_6.py" \
-    --mode prepare --preregistration "${config}" --dataset_path "${dataset}" \
-    --semantic_code_path "${unique_codes}" \
-    --collaborative_code_path "${mapping_dir}/uid_to_collaborative_sid.npy" \
-    --semantic_checkpoint "${seed_dir}/semantic/best_model.pth" \
-    --collaborative_checkpoint "${seed_dir}/collaborative/best_model.pth" \
-    --semantic_predictions "${seed_dir}/decode/${split}_semantic_beam260.npz" \
-    --collaborative_predictions "${seed_dir}/decode/${split}_collaborative_beam20.npz" \
-    --output_dir "${seed_dir}/fusion" --split "${split}" \
-    --semantic_device cuda:0 --collaborative_device cuda:1 ${unlock}
-  if [[ "${split}" == train ]]; then
-    "${python_bin}" "${project}/model/tiger4_collab_fusion_v1_6.py" \
-      --mode train --preregistration "${config}" \
-      --feature_path "${seed_dir}/fusion/train_fusion_features.npz" \
-      --semantic_checkpoint "${seed_dir}/semantic/best_model.pth" \
-      --collaborative_checkpoint "${seed_dir}/collaborative/best_model.pth" \
-      --output_dir "${seed_dir}/fusion" --seed "${seed}"
-  else
-    "${python_bin}" "${project}/model/tiger4_collab_fusion_v1_6.py" \
-      --mode evaluate --preregistration "${config}" \
-      --feature_path "${seed_dir}/fusion/${split}_fusion_features.npz" \
-      --fusion_model "${seed_dir}/fusion/linear_fusion.json" \
+  if [[ ! -s "${seed_dir}/fusion/${split}_fusion_features.npz" ]]; then
+    CUDA_VISIBLE_DEVICES=0,1 "${python_bin}" "${project}/model/tiger4_collab_fusion_v1_6.py" \
+      --mode prepare --preregistration "${config}" --dataset_path "${dataset}" \
       --semantic_code_path "${unique_codes}" \
       --collaborative_code_path "${mapping_dir}/uid_to_collaborative_sid.npy" \
-      --semantic_decode_report "${seed_dir}/decode/${split}_semantic_decode.json" \
-      --collaborative_decode_report "${seed_dir}/decode/${split}_collaborative_decode.json" \
-      --output_dir "${seed_dir}/fusion" --split "${split}" ${unlock}
+      --semantic_checkpoint "${seed_dir}/semantic/best_model.pth" \
+      --collaborative_checkpoint "${seed_dir}/collaborative/best_model.pth" \
+      --semantic_predictions "${seed_dir}/decode/${split}_semantic_beam260.npz" \
+      --collaborative_predictions "${seed_dir}/decode/${split}_collaborative_beam20.npz" \
+      --output_dir "${seed_dir}/fusion" --split "${split}" \
+      --semantic_device cuda:0 --collaborative_device cuda:1 ${unlock}
+  fi
+  if [[ "${split}" == train ]]; then
+    if [[ ! -s "${seed_dir}/fusion/linear_fusion.json" ]]; then
+      "${python_bin}" "${project}/model/tiger4_collab_fusion_v1_6.py" \
+        --mode train --preregistration "${config}" \
+        --feature_path "${seed_dir}/fusion/train_fusion_features.npz" \
+        --semantic_checkpoint "${seed_dir}/semantic/best_model.pth" \
+        --collaborative_checkpoint "${seed_dir}/collaborative/best_model.pth" \
+        --output_dir "${seed_dir}/fusion" --seed "${seed}"
+    fi
+  else
+    if [[ ! -s "${seed_dir}/fusion/${split}_fusion_report.json" ]]; then
+      "${python_bin}" "${project}/model/tiger4_collab_fusion_v1_6.py" \
+        --mode evaluate --preregistration "${config}" \
+        --feature_path "${seed_dir}/fusion/${split}_fusion_features.npz" \
+        --fusion_model "${seed_dir}/fusion/linear_fusion.json" \
+        --semantic_code_path "${unique_codes}" \
+        --collaborative_code_path "${mapping_dir}/uid_to_collaborative_sid.npy" \
+        --semantic_decode_report "${seed_dir}/decode/${split}_semantic_decode.json" \
+        --collaborative_decode_report "${seed_dir}/decode/${split}_collaborative_decode.json" \
+        --output_dir "${seed_dir}/fusion" --split "${split}" ${unlock}
+    fi
   fi
 }
 
@@ -88,15 +100,35 @@ run_seed_validation() {
   local seed_dir=${run_root}/seed_${seed}
   mkdir -p "${seed_dir}/semantic" "${seed_dir}/collaborative" \
     "${seed_dir}/decode" "${seed_dir}/fusion"
-  CUDA_VISIBLE_DEVICES=0 "${python_bin}" "${project}/model/tiger4_train_v1_6.py" \
-    --mode train --dataset_path "${dataset}" --code_path "${unique_codes}" \
-    --output_dir "${seed_dir}/semantic" --seed "${seed}" --device cuda:0
-  CUDA_VISIBLE_DEVICES=0,1 "${torchrun_bin}" --standalone --nproc_per_node=2 \
-    "${project}/model/collaborative_train_v1_6.py" --mode train \
-    --preregistration "${config}" --mapping_dir "${mapping_dir}" \
-    --dataset_path "${dataset}" --code_path "${mapping_dir}/uid_to_collaborative_sid.npy" \
-    --initial_checkpoint "${seed_dir}/semantic/best_model.pth" \
-    --output_dir "${seed_dir}/collaborative" --seed "${seed}"
+  if [[ ! -s "${seed_dir}/semantic/best_model.pth" ]]; then
+    CUDA_VISIBLE_DEVICES=0 "${python_bin}" "${project}/model/tiger4_train_v1_6.py" \
+      --mode train --dataset_path "${dataset}" --code_path "${unique_codes}" \
+      --output_dir "${seed_dir}/semantic" --seed "${seed}" --num_workers 0 \
+      --device cuda:0
+  fi
+  if [[ ! -s "${seed_dir}/semantic/valid_report.json" ]]; then
+    CUDA_VISIBLE_DEVICES=0 "${python_bin}" "${project}/model/tiger4_train_v1_6.py" \
+      --mode evaluate --dataset_path "${dataset}" --code_path "${unique_codes}" \
+      --checkpoint_path "${seed_dir}/semantic/best_model.pth" \
+      --output_dir "${seed_dir}/semantic" --split valid --seed "${seed}" \
+      --num_workers 0 --device cuda:0
+  fi
+  if [[ ! -s "${seed_dir}/collaborative/best_model.pth" ]]; then
+    CUDA_VISIBLE_DEVICES=0,1 "${torchrun_bin}" --standalone --nproc_per_node=2 \
+      "${project}/model/collaborative_train_v1_6.py" --mode train \
+      --preregistration "${config}" --mapping_dir "${mapping_dir}" \
+      --dataset_path "${dataset}" --code_path "${mapping_dir}/uid_to_collaborative_sid.npy" \
+      --initial_checkpoint "${seed_dir}/semantic/best_model.pth" \
+      --output_dir "${seed_dir}/collaborative" --seed "${seed}" --num_workers 0
+  fi
+  if [[ ! -s "${seed_dir}/collaborative/valid_report.json" ]]; then
+    CUDA_VISIBLE_DEVICES=0 "${python_bin}" "${project}/model/collaborative_train_v1_6.py" \
+      --mode evaluate --preregistration "${config}" --mapping_dir "${mapping_dir}" \
+      --dataset_path "${dataset}" --code_path "${mapping_dir}/uid_to_collaborative_sid.npy" \
+      --checkpoint_path "${seed_dir}/collaborative/best_model.pth" \
+      --output_dir "${seed_dir}/collaborative" --split valid --seed "${seed}" \
+      --num_workers 0
+  fi
   decode_split "${seed}" train
   decode_split "${seed}" valid
   prepare_and_evaluate "${seed}" train
@@ -114,7 +146,7 @@ case "${phase}" in
       --preregistration "${config}" --mapping_dir "${mapping_dir}" \
       --dataset_path "${dataset}" --code_path "${mapping_dir}/uid_to_collaborative_sid.npy" \
       --initial_checkpoint "${run_root}/seed_2025/semantic/best_model.pth" \
-      --output_dir "${run_root}/smoke" --seed 2025
+      --output_dir "${run_root}/smoke" --seed 2025 --num_workers 0
     ;;
   seed2025)
     build_mapping
